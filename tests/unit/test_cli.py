@@ -100,6 +100,41 @@ def test_cli_init_configure_and_dashboard_export(tmp_path: Path) -> None:
     assert "ap-south-1.console.aws.amazon.com" in res_dash.stdout
 
 
+def test_cli_dashboard_publish_success_and_error(tmp_path: Path, monkeypatch: Any) -> None:
+    cfg_path = tmp_path / "redwatch.yaml"
+    runner.invoke(
+        app,
+        [
+            "init",
+            "--output",
+            str(cfg_path),
+            "--region",
+            "ap-south-1",
+            "--type",
+            "provisioned",
+            "--target-id",
+            "prod-rs",
+            "--db-user",
+            "monitor",
+            "--non-interactive",
+        ],
+    )
+    fake_session = _make_mock_session()
+    monkeypatch.setattr("redwatch.cli.commands.create_boto_session", lambda _cfg: fake_session)
+
+    res_pub = runner.invoke(app, ["dashboard", "--config", str(cfg_path), "--publish"])
+    assert res_pub.exit_code == 0
+    assert "Published CloudWatch dashboard" in res_pub.stdout
+    fake_session.client("cloudwatch").put_dashboard.assert_called_once()
+
+    fake_session.client("cloudwatch").put_dashboard.side_effect = ClientError(
+        {"Error": {"Code": "AccessDenied", "Message": "Denied"}}, "PutDashboard"
+    )
+    res_err = runner.invoke(app, ["dashboard", "--config", str(cfg_path), "--publish"])
+    assert res_err.exit_code == 1
+    assert "publish error" in res_err.stdout
+
+
 def _make_mock_session() -> MagicMock:
     fake_session = MagicMock()
     fake_sts = MagicMock()
