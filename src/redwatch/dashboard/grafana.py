@@ -33,7 +33,9 @@ def build_grafana_dashboard(config: RedWatchConfig) -> dict[str, Any]:
         _panel(6, "Disk Spill (MB)", "total_disk_spill_mb", 12, 16),
         _panel(7, "Active & Queued Queries", "active_queries_count", 0, 24),
         _panel(8, "Failed Queries", "failed_queries_count", 12, 24),
-        _panel(9, "Collector Health", "collector_health", 0, 32, w=24),
+        _panel(9, "VP Query SLA Compliance (%)", "query_sla_compliance_pct", 0, 32),
+        _panel(10, "Wasted Scan (GB) & Queue Wait (%)", "wasted_scan_gb", 12, 32),
+        _panel(11, "Collector Health", "collector_health", 0, 40, w=24),
     ]
 
     return {

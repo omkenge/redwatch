@@ -344,10 +344,55 @@ Resources:
                 "type": "metric",
                 "x": 0,
                 "y": 52,
+                "width": 12,
+                "height": 6,
+                "properties": {
+                  "title": "17. VP & Data Engineering Reliability KPIs (%)",
+                  "view": "timeSeries",
+                  "stacked": false,
+                  "region": "${AWS::Region}",
+                  "stat": "Average",
+                  "period": 900,
+                  "metrics": [
+                    ["${CloudWatchNamespace}", "query_sla_compliance_pct", "ClusterId", "${TargetId}", "Environment", "${Environment}", "Database", "${DatabaseName}", "Collector", "kpi"],
+                    ["${CloudWatchNamespace}", "query_success_rate_pct", "ClusterId", "${TargetId}", "Environment", "${Environment}", "Database", "${DatabaseName}", "Collector", "kpi"],
+                    ["${CloudWatchNamespace}", "etl_failure_rate_pct", "ClusterId", "${TargetId}", "Environment", "${Environment}", "Database", "${DatabaseName}", "Collector", "kpi"],
+                    ["${CloudWatchNamespace}", "queue_wait_ratio_pct", "ClusterId", "${TargetId}", "Environment", "${Environment}", "Database", "${DatabaseName}", "Collector", "kpi"],
+                    ["${CloudWatchNamespace}", "spill_query_ratio_pct", "ClusterId", "${TargetId}", "Environment", "${Environment}", "Database", "${DatabaseName}", "Collector", "kpi"]
+                  ]
+                }
+              },
+              {
+                "type": "metric",
+                "x": 12,
+                "y": 52,
+                "width": 12,
+                "height": 6,
+                "properties": {
+                  "title": "18. Pipeline, FinOps & Usage KPIs",
+                  "view": "timeSeries",
+                  "stacked": false,
+                  "region": "${AWS::Region}",
+                  "stat": "Average",
+                  "period": 900,
+                  "metrics": [
+                    ["${CloudWatchNamespace}", "etl_pipeline_queries_count", "ClusterId", "${TargetId}", "Environment", "${Environment}", "Database", "${DatabaseName}", "Collector", "kpi"],
+                    ["${CloudWatchNamespace}", "bi_select_queries_count", "ClusterId", "${TargetId}", "Environment", "${Environment}", "Database", "${DatabaseName}", "Collector", "kpi"],
+                    ["${CloudWatchNamespace}", "zero_row_heavy_scan_queries_count", "ClusterId", "${TargetId}", "Environment", "${Environment}", "Database", "${DatabaseName}", "Collector", "kpi"],
+                    ["${CloudWatchNamespace}", "wasted_scan_gb", "ClusterId", "${TargetId}", "Environment", "${Environment}", "Database", "${DatabaseName}", "Collector", "kpi"],
+                    ["${CloudWatchNamespace}", "estimated_query_scan_cost_usd", "ClusterId", "${TargetId}", "Environment", "${Environment}", "Database", "${DatabaseName}", "Collector", "kpi"],
+                    ["${CloudWatchNamespace}", "active_distinct_users_count", "ClusterId", "${TargetId}", "Environment", "${Environment}", "Database", "${DatabaseName}", "Collector", "kpi"]
+                  ]
+                }
+              },
+              {
+                "type": "metric",
+                "x": 0,
+                "y": 58,
                 "width": 24,
                 "height": 6,
                 "properties": {
-                  "title": "17. Monitoring Collector Health (1 = Healthy, 0 = Failed)",
+                  "title": "19. Monitoring Collector Health (1 = Healthy, 0 = Failed)",
                   "view": "timeSeries",
                   "stacked": false,
                   "region": "${AWS::Region}",
@@ -359,7 +404,8 @@ Resources:
                     ["${CloudWatchNamespace}", "collector_health", "ClusterId", "${TargetId}", "Environment", "${Environment}", "Database", "${DatabaseName}", "Collector", "query_resource"],
                     ["${CloudWatchNamespace}", "collector_health", "ClusterId", "${TargetId}", "Environment", "${Environment}", "Database", "${DatabaseName}", "Collector", "cluster_health"],
                     ["${CloudWatchNamespace}", "collector_health", "ClusterId", "${TargetId}", "Environment", "${Environment}", "Database", "${DatabaseName}", "Collector", "workload"],
-                    ["${CloudWatchNamespace}", "collector_health", "ClusterId", "${TargetId}", "Environment", "${Environment}", "Database", "${DatabaseName}", "Collector", "table_health"]
+                    ["${CloudWatchNamespace}", "collector_health", "ClusterId", "${TargetId}", "Environment", "${Environment}", "Database", "${DatabaseName}", "Collector", "table_health"],
+                    ["${CloudWatchNamespace}", "collector_health", "ClusterId", "${TargetId}", "Environment", "${Environment}", "Database", "${DatabaseName}", "Collector", "kpi"]
                   ]
                 }
               }

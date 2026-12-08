@@ -546,14 +546,89 @@ def build_cloudwatch_dashboard(config: RedWatchConfig) -> dict[str, Any]:
     )
     y += 6
 
-    # 17. Monitoring Collector Health
+    # 17. Executive, Data Engineering & FinOps KPIs
+    if config.collectors.kpi.enabled:
+        enabled_set = {k.strip() for k in config.collectors.kpi.enabled_kpis if k.strip()}
+        use_all = not enabled_set or "all" in {k.lower() for k in enabled_set}
+
+        def _kpi_metrics(names: list[str]) -> list[list[Any]]:
+            chosen = [n for n in names if use_all or n in enabled_set]
+            return [[ns, name, *_dims("kpi")] for name in (chosen or names)]
+
+        exec_kpis = _kpi_metrics(
+            [
+                "query_sla_compliance_pct",
+                "query_success_rate_pct",
+                "etl_failure_rate_pct",
+                "queue_wait_ratio_pct",
+                "spill_query_ratio_pct",
+            ]
+        )
+        finops_kpis = _kpi_metrics(
+            [
+                "etl_pipeline_queries_count",
+                "bi_select_queries_count",
+                "zero_row_heavy_scan_queries_count",
+                "wasted_scan_gb",
+                "estimated_query_scan_cost_usd",
+                "active_distinct_users_count",
+            ]
+        )
+        for custom in config.collectors.kpi.custom_kpis:
+            finops_kpis.append([ns, custom.name, *_dims("kpi")])
+
+        widgets.append(
+            _metric_widget(
+                title="17. VP & Data Engineering Reliability KPIs (%)",
+                metrics=exec_kpis,
+                region=region,
+                x=0,
+                y=y,
+                width=12,
+                period=900,
+                y_label="Percent",
+            )
+        )
+        widgets.append(
+            _metric_widget(
+                title="18. Pipeline, FinOps & Custom KPIs",
+                metrics=finops_kpis,
+                region=region,
+                x=12,
+                y=y,
+                width=12,
+                period=900,
+            )
+        )
+    else:
+        widgets.append(
+            _disabled_widget(
+                title="17. VP & Data Engineering Reliability KPIs",
+                collector_name="kpi",
+                x=0,
+                y=y,
+                width=12,
+            )
+        )
+        widgets.append(
+            _disabled_widget(
+                title="18. Pipeline, FinOps & Custom KPIs",
+                collector_name="kpi",
+                x=12,
+                y=y,
+                width=12,
+            )
+        )
+    y += 6
+
+    # 19. Monitoring Collector Health
     enabled_collectors = config.collectors.enabled_names()
     health_metrics: list[list[Any]] = []
     for cname in enabled_collectors:
         health_metrics.append([ns, "collector_health", *_dims(cname)])
     widgets.append(
         _metric_widget(
-            title="17. Monitoring Collector Health (1 = Healthy, 0 = Failed)",
+            title="19. Monitoring Collector Health (1 = Healthy, 0 = Failed)",
             metrics=health_metrics or [[ns, "collector_health"]],
             region=region,
             x=0,

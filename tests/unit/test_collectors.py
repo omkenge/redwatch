@@ -96,10 +96,11 @@ def _ctx(
     )
 
 
-def test_default_collector_registry_discovers_all_six() -> None:
+def test_default_collector_registry_discovers_all_seven() -> None:
     reg = create_default_collector_registry()
     assert reg.list_names() == [
         "cluster_health",
+        "kpi",
         "query_performance",
         "query_resource",
         "storage",

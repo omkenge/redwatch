@@ -316,10 +316,55 @@ resource "aws_cloudwatch_dashboard" "redwatch_360" {
         type   = "metric"
         x      = 0
         y      = 52
+        width  = 12
+        height = 6
+        properties = {
+          title   = "17. VP & Data Engineering Reliability KPIs (%)"
+          view    = "timeSeries"
+          stacked = false
+          region  = var.aws_region
+          stat    = "Average"
+          period  = 900
+          metrics = [
+            [var.cloudwatch_namespace, "query_sla_compliance_pct", "ClusterId", local.target_id, "Environment", var.environment, "Database", var.database_name, "Collector", "kpi"],
+            [var.cloudwatch_namespace, "query_success_rate_pct", "ClusterId", local.target_id, "Environment", var.environment, "Database", var.database_name, "Collector", "kpi"],
+            [var.cloudwatch_namespace, "etl_failure_rate_pct", "ClusterId", local.target_id, "Environment", var.environment, "Database", var.database_name, "Collector", "kpi"],
+            [var.cloudwatch_namespace, "queue_wait_ratio_pct", "ClusterId", local.target_id, "Environment", var.environment, "Database", var.database_name, "Collector", "kpi"],
+            [var.cloudwatch_namespace, "spill_query_ratio_pct", "ClusterId", local.target_id, "Environment", var.environment, "Database", var.database_name, "Collector", "kpi"]
+          ]
+        }
+      },
+      {
+        type   = "metric"
+        x      = 12
+        y      = 52
+        width  = 12
+        height = 6
+        properties = {
+          title   = "18. Pipeline, FinOps & Usage KPIs"
+          view    = "timeSeries"
+          stacked = false
+          region  = var.aws_region
+          stat    = "Average"
+          period  = 900
+          metrics = [
+            [var.cloudwatch_namespace, "etl_pipeline_queries_count", "ClusterId", local.target_id, "Environment", var.environment, "Database", var.database_name, "Collector", "kpi"],
+            [var.cloudwatch_namespace, "bi_select_queries_count", "ClusterId", local.target_id, "Environment", var.environment, "Database", var.database_name, "Collector", "kpi"],
+            [var.cloudwatch_namespace, "zero_row_heavy_scan_queries_count", "ClusterId", local.target_id, "Environment", var.environment, "Database", var.database_name, "Collector", "kpi"],
+            [var.cloudwatch_namespace, "wasted_scan_gb", "ClusterId", local.target_id, "Environment", var.environment, "Database", var.database_name, "Collector", "kpi"],
+            [var.cloudwatch_namespace, "estimated_query_scan_cost_usd", "ClusterId", local.target_id, "Environment", var.environment, "Database", var.database_name, "Collector", "kpi"],
+            [var.cloudwatch_namespace, "active_distinct_users_count", "ClusterId", local.target_id, "Environment", var.environment, "Database", var.database_name, "Collector", "kpi"]
+          ]
+        }
+      },
+      {
+        type   = "metric"
+        x      = 0
+        y      = 58
         width  = 24
         height = 6
         properties = {
-          title   = "17. Monitoring Collector Health (1 = Healthy, 0 = Failed)"
+          title   = "19. Monitoring Collector Health (1 = Healthy, 0 = Failed)"
           view    = "timeSeries"
           stacked = false
           region  = var.aws_region
@@ -331,7 +376,8 @@ resource "aws_cloudwatch_dashboard" "redwatch_360" {
             [var.cloudwatch_namespace, "collector_health", "ClusterId", local.target_id, "Environment", var.environment, "Database", var.database_name, "Collector", "query_resource"],
             [var.cloudwatch_namespace, "collector_health", "ClusterId", local.target_id, "Environment", var.environment, "Database", var.database_name, "Collector", "cluster_health"],
             [var.cloudwatch_namespace, "collector_health", "ClusterId", local.target_id, "Environment", var.environment, "Database", var.database_name, "Collector", "workload"],
-            [var.cloudwatch_namespace, "collector_health", "ClusterId", local.target_id, "Environment", var.environment, "Database", var.database_name, "Collector", "table_health"]
+            [var.cloudwatch_namespace, "collector_health", "ClusterId", local.target_id, "Environment", var.environment, "Database", var.database_name, "Collector", "table_health"],
+            [var.cloudwatch_namespace, "collector_health", "ClusterId", local.target_id, "Environment", var.environment, "Database", var.database_name, "Collector", "kpi"]
           ]
         }
       }

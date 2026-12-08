@@ -8,7 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
-from redwatch.types import AuthMode, RedshiftDeploymentType
+from redwatch.types import AuthMode, MetricUnit, RedshiftDeploymentType
 
 SCHEMA_VERSION = "1.0.0"
 
@@ -26,19 +26,6 @@ __all__ = [
     "RedshiftDeploymentType",
     "ThresholdViolation",
 ]
-
-
-class MetricUnit(StrEnum):
-    """Normalized metric units compatible with CloudWatch and analytical sinks."""
-
-    COUNT = "Count"
-    SECONDS = "Seconds"
-    MILLISECONDS = "Milliseconds"
-    BYTES = "Bytes"
-    MEGABYTES = "Megabytes"
-    GIGABYTES = "Gigabytes"
-    PERCENT = "Percent"
-    NONE = "None"
 
 
 class RecordType(StrEnum):

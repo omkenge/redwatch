@@ -102,6 +102,20 @@ _CAPABILITIES: tuple[CollectorCapability, ...] = (
         sql_file="table_health.sql",
         system_views=("svv_table_info",),
     ),
+    CollectorCapability(
+        collector_name="kpi",
+        deployment_type=RedshiftDeploymentType.PROVISIONED,
+        sql_file="kpi.sql",
+        system_views=("sys_query_history", "sys_query_detail"),
+        notes="Computes VP, Data Engineering, DBA, and FinOps KPIs plus custom SQL KPIs.",
+    ),
+    CollectorCapability(
+        collector_name="kpi",
+        deployment_type=RedshiftDeploymentType.SERVERLESS,
+        sql_file="kpi.sql",
+        system_views=("sys_query_history", "sys_query_detail"),
+        notes="Computes VP, Data Engineering, DBA, and FinOps KPIs plus custom SQL KPIs.",
+    ),
 )
 
 _CAPABILITY_INDEX: dict[tuple[str, RedshiftDeploymentType], CollectorCapability] = {

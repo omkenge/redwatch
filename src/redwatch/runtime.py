@@ -55,6 +55,7 @@ def build_monitoring_engine(
         "cluster_health": {"cw_reader": cw_reader, "connector": connector, "sql_dir": sql_dir},
         "workload": {"connector": connector, "sql_dir": sql_dir},
         "table_health": {"connector": connector, "sql_dir": sql_dir},
+        "kpi": {"connector": connector, "sql_dir": sql_dir},
     }
 
     exporter_deps: dict[str, dict[str, Any]] = {
