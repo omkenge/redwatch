@@ -1,0 +1,134 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: RedWatch Nested Stack - Least-Privilege IAM Roles
+
+Parameters:
+  Environment:
+    Type: String
+  CloudWatchNamespace:
+    Type: String
+    Default: RedWatch/Redshift
+  S3BucketName:
+    Type: String
+    Default: ""
+  SecretArn:
+    Type: String
+    Default: ""
+  ExistingRuntimeRoleArn:
+    Type: String
+    Default: ""
+
+Conditions:
+  CreateRuntimeRole: !Equals [!Ref ExistingRuntimeRoleArn, ""]
+  HasS3Bucket: !Not [!Equals [!Ref S3BucketName, ""]]
+  HasSecretArn: !Not [!Equals [!Ref SecretArn, ""]]
+
+Resources:
+  LambdaRuntimeRole:
+    Type: AWS::IAM::Role
+    Condition: CreateRuntimeRole
+    Properties:
+      RoleName: !Sub "redwatch-${Environment}-collector-role"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: redwatch-runtime-policy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: LambdaBasicLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/redwatch-*:*"
+              - Sid: RedWatchDetailLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/redwatch/*:*"
+              - Sid: RedshiftDataApiReadOnly
+                Effect: Allow
+                Action:
+                  - redshift-data:ExecuteStatement
+                  - redshift-data:DescribeStatement
+                  - redshift-data:GetStatementResult
+                  - redshift-data:ListStatements
+                Resource: "*"
+              - Sid: RedshiftIAMCredentials
+                Effect: Allow
+                Action:
+                  - redshift:GetClusterCredentials
+                  - redshift-serverless:GetCredentials
+                Resource: "*"
+              - Sid: ReadCloudWatchAndRedshiftMetadata
+                Effect: Allow
+                Action:
+                  - cloudwatch:GetMetricStatistics
+                  - cloudwatch:ListMetrics
+                  - redshift:DescribeClusters
+                  - redshift-serverless:GetWorkgroup
+                  - sts:GetCallerIdentity
+                Resource: "*"
+              - Sid: PublishRedWatchMetrics
+                Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    cloudwatch:namespace: !Ref CloudWatchNamespace
+              - !If
+                - HasS3Bucket
+                - Sid: S3ParquetWrite
+                  Effect: Allow
+                  Action:
+                    - s3:PutObject
+                    - s3:ListBucket
+                  Resource:
+                    - !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}"
+                    - !Sub "arn:${AWS::Partition}:s3:::${S3BucketName}/*"
+                - !Ref AWS::NoValue
+              - !If
+                - HasSecretArn
+                - Sid: SecretsManagerRead
+                  Effect: Allow
+                  Action: secretsmanager:GetSecretValue
+                  Resource: !Ref SecretArn
+                - !Ref AWS::NoValue
+
+  SchedulerInvokeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "redwatch-${Environment}-scheduler-role"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: scheduler.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: redwatch-scheduler-invoke-lambda
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:redwatch-${Environment}-collector"
+
+Outputs:
+  LambdaRuntimeRoleArn:
+    Value: !If
+      - CreateRuntimeRole
+      - !GetAtt LambdaRuntimeRole.Arn
+      - !Ref ExistingRuntimeRoleArn
+
+  SchedulerRoleArn:
+    Value: !GetAtt SchedulerInvokeRole.Arn

@@ -1,0 +1,80 @@
+version: "1.0"
+project:
+  name: redwatch
+  environment: production
+
+aws:
+  region: ap-south-1
+
+redshift:
+  type: provisioned
+  cluster_identifier: analytics-cluster
+  database: dev
+  authentication: iam
+  db_user: redwatch_monitor
+  query_timeout_seconds: 60.0
+  poll_interval_seconds: 0.5
+
+collectors:
+  storage:
+    enabled: true
+    interval_seconds: 3600
+    top_n_tables: 25
+    max_schema_dimensions: 50
+  query_performance:
+    enabled: true
+    interval_seconds: 900
+    top_n: 30
+    lookback_minutes: 60
+    redact_literals: true
+  query_resource:
+    enabled: true
+    interval_seconds: 900
+    top_n: 30
+    lookback_minutes: 60
+  cluster_health:
+    enabled: true
+    interval_seconds: 300
+    lookback_minutes: 15
+  workload:
+    enabled: true
+    interval_seconds: 300
+    lookback_minutes: 15
+  table_health:
+    enabled: true
+    interval_seconds: 3600
+    top_n_tables: 25
+
+exporters:
+  cloudwatch:
+    enabled: true
+    namespace: RedWatch/Redshift
+    log_group_name: /redwatch/redshift/details
+    publish_detail_logs: true
+    max_schema_dimensions: 50
+  s3:
+    enabled: false
+    retention_days: 90
+  prometheus:
+    enabled: false
+    port: 9108
+    bind_address: 127.0.0.1
+    metric_prefix: redwatch_redshift
+
+dashboard:
+  enabled: true
+  name: RedWatch-Redshift-360
+
+alerts:
+  enabled: true
+  cpu_threshold: 80.0
+  storage_threshold: 85.0
+  query_duration_seconds: 300.0
+  failed_queries_threshold: 5
+  disk_spill_mb_threshold: 1024.0
+  storage_growth_pct_threshold: 20.0
+
+runtime:
+  max_workers: 3
+  log_level: INFO
+  json_logs: true

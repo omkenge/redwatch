@@ -1,0 +1,37 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: RedWatch Nested Stack - EventBridge Scheduler
+
+Parameters:
+  Environment:
+    Type: String
+  MonitoringIntervalMinutes:
+    Type: Number
+    Default: 15
+  LambdaFunctionArn:
+    Type: String
+  SchedulerRoleArn:
+    Type: String
+
+Resources:
+  MonitoringSchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: !Sub "redwatch-${Environment}-schedule"
+      Description: Triggers RedWatch Redshift monitoring Lambda on configured cadence.
+      State: ENABLED
+      FlexibleTimeWindow:
+        Mode: "OFF"
+      ScheduleExpression: !Sub "rate(${MonitoringIntervalMinutes} minutes)"
+      Target:
+        Arn: !Ref LambdaFunctionArn
+        RoleArn: !Ref SchedulerRoleArn
+        Input: '{"source": "eventbridge-scheduler"}'
+        RetryPolicy:
+          MaximumRetryAttempts: 2
+          MaximumEventAgeInSeconds: 300
+
+Outputs:
+  ScheduleArn:
+    Value: !GetAtt MonitoringSchedule.Arn
+  ScheduleName:
+    Value: !Ref MonitoringSchedule

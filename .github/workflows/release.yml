@@ -1,0 +1,48 @@
+name: RedWatch Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[all,dev]"
+      - name: Run full test & lint gate
+        run: |
+          ruff check src tests scripts
+          mypy src
+          pytest
+          cfn-lint infrastructure/cloudformation/main.yaml infrastructure/cloudformation/nested/*.yaml infrastructure/cloudformation/integrations/*.yaml
+      - name: Build Python distribution and release ZIP bundles
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          python -m build
+          python scripts/build_release.py --version "$VERSION" --include-lambda-deps
+      - name: Build Docker image archive
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          docker build -t "ghcr.io/${{ github.repository_owner }}/redwatch:${VERSION}" .
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.whl
+            dist/*.tar.gz
+            dist/redwatch-aws-*.zip
+            dist/redwatch-glue-iceberg-*.zip
+            dist/SHA256SUMS.txt
+          generate_release_notes: true

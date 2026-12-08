@@ -1,0 +1,184 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: RedWatch Nested Stack - CloudWatch Log Group and RedWatch-Redshift-360 Dashboard
+
+Parameters:
+  Environment:
+    Type: String
+  RedshiftDeploymentType:
+    Type: String
+  ClusterIdentifier:
+    Type: String
+    Default: ""
+  WorkgroupName:
+    Type: String
+    Default: ""
+  DatabaseName:
+    Type: String
+    Default: dev
+  CloudWatchNamespace:
+    Type: String
+    Default: RedWatch/Redshift
+  RetentionPeriodDays:
+    Type: Number
+    Default: 90
+
+Conditions:
+  IsProvisioned: !Equals [!Ref RedshiftDeploymentType, "provisioned"]
+
+Resources:
+  DetailLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/redwatch/${Environment}/redshift/details"
+      RetentionInDays: !Ref RetentionPeriodDays
+
+  RedWatchDashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Sub "RedWatch-Redshift-360-${Environment}"
+      DashboardBody: !Sub
+        - |
+          {
+            "widgets": [
+              {
+                "type": "text",
+                "x": 0,
+                "y": 0,
+                "width": 24,
+                "height": 3,
+                "properties": {
+                  "markdown": "# RedWatch-Redshift-360 — `${TargetId}` (${RedshiftDeploymentType})\n**Environment:** `${Environment}` | **Database:** `${DatabaseName}` | **Namespace:** `${CloudWatchNamespace}`"
+                }
+              },
+              {
+                "type": "metric",
+                "x": 0,
+                "y": 3,
+                "width": 12,
+                "height": 6,
+                "properties": {
+                  "title": "CPU / Compute Utilization",
+                  "view": "timeSeries",
+                  "region": "${AWS::Region}",
+                  "stat": "Average",
+                  "period": 300,
+                  "metrics": [
+                    ["${CloudWatchNamespace}", "cpu_utilization_pct", "ClusterId", "${TargetId}", "Environment", "${Environment}", "Database", "${DatabaseName}", "Collector", "cluster_health"],
+                    ["${CloudWatchNamespace}", "compute_capacity_rpus", "ClusterId", "${TargetId}", "Environment", "${Environment}", "Database", "${DatabaseName}", "Collector", "cluster_health"]
+                  ]
+                }
+              },
+              {
+                "type": "metric",
+                "x": 12,
+                "y": 3,
+                "width": 12,
+                "height": 6,
+                "properties": {
+                  "title": "Storage Utilization & Total Capacity (GB)",
+                  "view": "timeSeries",
+                  "region": "${AWS::Region}",
+                  "stat": "Average",
+                  "period": 300,
+                  "metrics": [
+                    ["${CloudWatchNamespace}", "storage_utilization_pct", "ClusterId", "${TargetId}", "Environment", "${Environment}", "Database", "${DatabaseName}", "Collector", "cluster_health"],
+                    ["${CloudWatchNamespace}", "total_storage_gb", "ClusterId", "${TargetId}", "Environment", "${Environment}", "Database", "${DatabaseName}", "Collector", "storage"]
+                  ]
+                }
+              },
+              {
+                "type": "log",
+                "x": 0,
+                "y": 9,
+                "width": 24,
+                "height": 7,
+                "properties": {
+                  "title": "Top 30 Slowest Queries (Logs Insights)",
+                  "region": "${AWS::Region}",
+                  "view": "table",
+                  "query": "SOURCE '/redwatch/${Environment}/redshift/details' | fields @timestamp, metadata.query_id as query_id, metadata.query_type as query_type, metadata.status as status, metric_value as execution_seconds, metadata.query_text as query_text | filter metric_name = \"query_duration_seconds\" | sort metric_value desc | limit 30"
+                }
+              },
+              {
+                "type": "metric",
+                "x": 0,
+                "y": 16,
+                "width": 12,
+                "height": 6,
+                "properties": {
+                  "title": "Workload Concurrency & Failures",
+                  "view": "timeSeries",
+                  "region": "${AWS::Region}",
+                  "stat": "Average",
+                  "period": 300,
+                  "metrics": [
+                    ["${CloudWatchNamespace}", "active_queries_count", "ClusterId", "${TargetId}", "Environment", "${Environment}", "Database", "${DatabaseName}", "Collector", "workload"],
+                    ["${CloudWatchNamespace}", "queued_queries_count", "ClusterId", "${TargetId}", "Environment", "${Environment}", "Database", "${DatabaseName}", "Collector", "workload"],
+                    ["${CloudWatchNamespace}", "failed_queries_count", "ClusterId", "${TargetId}", "Environment", "${Environment}", "Database", "${DatabaseName}", "Collector", "workload"]
+                  ]
+                }
+              },
+              {
+                "type": "metric",
+                "x": 12,
+                "y": 16,
+                "width": 12,
+                "height": 6,
+                "properties": {
+                  "title": "Query Scan & Disk Spill (MB)",
+                  "view": "timeSeries",
+                  "region": "${AWS::Region}",
+                  "stat": "Sum",
+                  "period": 900,
+                  "metrics": [
+                    ["${CloudWatchNamespace}", "total_scan_mb", "ClusterId", "${TargetId}", "Environment", "${Environment}", "Database", "${DatabaseName}", "Collector", "query_resource"],
+                    ["${CloudWatchNamespace}", "total_disk_spill_mb", "ClusterId", "${TargetId}", "Environment", "${Environment}", "Database", "${DatabaseName}", "Collector", "query_resource"]
+                  ]
+                }
+              },
+              {
+                "type": "metric",
+                "x": 0,
+                "y": 22,
+                "width": 12,
+                "height": 6,
+                "properties": {
+                  "title": "Table Health (Vacuum / Analyze Needs)",
+                  "view": "timeSeries",
+                  "region": "${AWS::Region}",
+                  "stat": "Maximum",
+                  "period": 3600,
+                  "metrics": [
+                    ["${CloudWatchNamespace}", "tables_needing_vacuum_count", "ClusterId", "${TargetId}", "Environment", "${Environment}", "Database", "${DatabaseName}", "Collector", "table_health"],
+                    ["${CloudWatchNamespace}", "tables_needing_analyze_count", "ClusterId", "${TargetId}", "Environment", "${Environment}", "Database", "${DatabaseName}", "Collector", "table_health"]
+                  ]
+                }
+              },
+              {
+                "type": "metric",
+                "x": 12,
+                "y": 22,
+                "width": 12,
+                "height": 6,
+                "properties": {
+                  "title": "Monitoring Collector Health",
+                  "view": "timeSeries",
+                  "region": "${AWS::Region}",
+                  "stat": "Minimum",
+                  "period": 300,
+                  "metrics": [
+                    ["${CloudWatchNamespace}", "collector_health", "ClusterId", "${TargetId}", "Environment", "${Environment}", "Database", "${DatabaseName}", "Collector", "storage"],
+                    ["${CloudWatchNamespace}", "collector_health", "ClusterId", "${TargetId}", "Environment", "${Environment}", "Database", "${DatabaseName}", "Collector", "query_performance"],
+                    ["${CloudWatchNamespace}", "collector_health", "ClusterId", "${TargetId}", "Environment", "${Environment}", "Database", "${DatabaseName}", "Collector", "workload"]
+                  ]
+                }
+              }
+            ]
+          }
+        - TargetId: !If [IsProvisioned, !Ref ClusterIdentifier, !Ref WorkgroupName]
+
+Outputs:
+  DetailLogGroupName:
+    Value: !Ref DetailLogGroup
+  DashboardName:
+    Value: !Ref RedWatchDashboard

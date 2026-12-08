@@ -1,0 +1,443 @@
+"""CloudWatch Dashboard (RedWatch-Redshift-360) generator."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from redwatch.config.schema import RedWatchConfig
+from redwatch.types import RedshiftDeploymentType
+
+
+def _disabled_widget(
+    *,
+    title: str,
+    collector_name: str,
+    x: int,
+    y: int,
+    width: int = 12,
+    height: int = 6,
+) -> dict[str, Any]:
+    return {
+        "type": "text",
+        "x": x,
+        "y": y,
+        "width": width,
+        "height": height,
+        "properties": {
+            "markdown": (
+                f"### {title}\n\n"
+                f"> **Data Unavailable:** Collector `{collector_name}` is disabled in "
+                "RedWatch configuration. Enable it and redeploy to populate this panel."
+            )
+        },
+    }
+
+
+def _metric_widget(
+    *,
+    title: str,
+    metrics: list[list[Any]],
+    region: str,
+    x: int,
+    y: int,
+    width: int = 12,
+    height: int = 6,
+    view: str = "timeSeries",
+    stat: str = "Average",
+    period: int = 300,
+    y_label: str = "",
+) -> dict[str, Any]:
+    props: dict[str, Any] = {
+        "metrics": metrics,
+        "view": view,
+        "stacked": False,
+        "region": region,
+        "stat": stat,
+        "period": period,
+        "title": title,
+    }
+    if y_label:
+        props["yAxis"] = {"left": {"label": y_label}}
+    return {
+        "type": "metric",
+        "x": x,
+        "y": y,
+        "width": width,
+        "height": height,
+        "properties": props,
+    }
+
+
+def _log_insights_widget(
+    *,
+    title: str,
+    log_group: str,
+    query: str,
+    region: str,
+    x: int,
+    y: int,
+    width: int = 24,
+    height: int = 6,
+) -> dict[str, Any]:
+    return {
+        "type": "log",
+        "x": x,
+        "y": y,
+        "width": width,
+        "height": height,
+        "properties": {
+            "query": f"SOURCE '{log_group}' | {query}",
+            "region": region,
+            "stacked": False,
+            "title": title,
+            "view": "table",
+        },
+    }
+
+
+def build_cloudwatch_dashboard(config: RedWatchConfig) -> dict[str, Any]:
+    """Build the 12-section RedWatch-Redshift-360 CloudWatch dashboard definition."""
+    region = config.aws.region
+    ns = config.exporters.cloudwatch.namespace
+    log_group = config.exporters.cloudwatch.log_group_name
+    cluster_id = config.redshift.target_id
+    env = config.project.environment
+    db = config.redshift.database
+
+    def _dims(collector: str) -> list[str]:
+        return [
+            "ClusterId",
+            cluster_id,
+            "Environment",
+            env,
+            "Database",
+            db,
+            "Collector",
+            collector,
+        ]
+
+    widgets: list[dict[str, Any]] = []
+    y = 0
+
+    # 1. Cluster Overview
+    widgets.append(
+        {
+            "type": "text",
+            "x": 0,
+            "y": y,
+            "width": 24,
+            "height": 3,
+            "properties": {
+                "markdown": (
+                    f"# RedWatch-Redshift-360 — `{cluster_id}` ({config.redshift.type.value})\n"
+                    f"**Environment:** `{env}` | **Database:** `{db}` | "
+                    f"**Region:** `{region}` | **Namespace:** `{ns}`"
+                )
+            },
+        }
+    )
+    y += 3
+
+    # 2. CPU and Storage
+    if config.collectors.cluster_health.enabled:
+        if config.redshift.type == RedshiftDeploymentType.PROVISIONED:
+            cpu_metrics: list[list[Any]] = [
+                ["AWS/Redshift", "CPUUtilization", "ClusterIdentifier", cluster_id],
+                [ns, "cpu_utilization_pct", *_dims("cluster_health")],
+            ]
+            storage_metrics: list[list[Any]] = [
+                ["AWS/Redshift", "PercentageDiskSpaceUsed", "ClusterIdentifier", cluster_id],
+                [ns, "storage_utilization_pct", *_dims("cluster_health")],
+            ]
+            cpu_title = "2. CPU Utilization (%)"
+        else:
+            cpu_metrics = [
+                ["AWS/Redshift-Serverless", "ComputeCapacity", "Workgroup", cluster_id],
+                [ns, "compute_capacity_rpus", *_dims("cluster_health")],
+            ]
+            storage_metrics = [
+                [ns, "database_connections", *_dims("cluster_health")],
+            ]
+            cpu_title = "2. Serverless Compute Capacity (RPUs)"
+
+        widgets.append(
+            _metric_widget(title=cpu_title, metrics=cpu_metrics, region=region, x=0, y=y, width=12)
+        )
+        widgets.append(
+            _metric_widget(
+                title="2. Cluster Storage & Connections",
+                metrics=storage_metrics,
+                region=region,
+                x=12,
+                y=y,
+                width=12,
+            )
+        )
+    else:
+        widgets.append(
+            _disabled_widget(
+                title="2. CPU and Storage",
+                collector_name="cluster_health",
+                x=0,
+                y=y,
+                width=24,
+            )
+        )
+    y += 6
+
+    # 3. Schema Storage Analytics & 4. Largest Tables
+    if config.collectors.storage.enabled:
+        widgets.append(
+            _metric_widget(
+                title="3. Schema Storage Analytics (GB)",
+                metrics=[
+                    [
+                        {
+                            "expression": (
+                                f"SEARCH('{{{ns},ClusterId,Environment,Database,Collector,Schema}} "
+                                f"MetricName=\"schema_storage_gb\" ClusterId=\"{cluster_id}\"', "
+                                "'Average', 3600)"
+                            ),
+                            "id": "e1",
+                        }
+                    ]
+                ],
+                region=region,
+                x=0,
+                y=y,
+                width=12,
+                period=3600,
+            )
+        )
+        widgets.append(
+            _log_insights_widget(
+                title="4. Largest Tables (Top Storage GB)",
+                log_group=log_group,
+                query=(
+                    "fields @timestamp, metadata.schema as schema, "
+                    "metadata.table as table_name, "
+                    "metric_value as size_gb, metadata.row_count as rows "
+                    '| filter metric_name = "table_storage_gb" '
+                    "| sort metric_value desc | limit 25"
+                ),
+                region=region,
+                x=12,
+                y=y,
+                width=12,
+            )
+        )
+    else:
+        widgets.append(
+            _disabled_widget(
+                title="3. Schema Storage Analytics", collector_name="storage", x=0, y=y, width=12
+            )
+        )
+        widgets.append(
+            _disabled_widget(
+                title="4. Largest Tables", collector_name="storage", x=12, y=y, width=12
+            )
+        )
+    y += 6
+
+    # 5. Top 30 Slowest Queries
+    if config.collectors.query_performance.enabled:
+        widgets.append(
+            _log_insights_widget(
+                title="5. Top 30 Slowest Queries (Logs Insights)",
+                log_group=log_group,
+                query=(
+                    "fields @timestamp, metadata.query_id as query_id, "
+                    "metadata.user_id as user_id, metadata.query_type as query_type, "
+                    "metadata.status as status, metric_value as execution_seconds, "
+                    "metadata.queue_seconds as queue_seconds, "
+                    "metadata.returned_rows as returned_rows, "
+                    "metadata.query_text as query_text "
+                    '| filter metric_name = "query_duration_seconds" '
+                    "| sort metric_value desc | limit 30"
+                ),
+                region=region,
+                x=0,
+                y=y,
+                width=24,
+                height=7,
+            )
+        )
+        y += 7
+    else:
+        widgets.append(
+            _disabled_widget(
+                title="5. Top 30 Slowest Queries",
+                collector_name="query_performance",
+                x=0,
+                y=y,
+                width=24,
+            )
+        )
+        y += 6
+
+    # 6. Query Resource Consumption & 7. Disk Spill Analysis
+    if config.collectors.query_resource.enabled:
+        widgets.append(
+            _metric_widget(
+                title="6. Query Resource Consumption (Scan MB)",
+                metrics=[
+                    [ns, "total_scan_mb", *_dims("query_resource")],
+                    [ns, "query_scan_mb_p95", *_dims("query_resource")],
+                ],
+                region=region,
+                x=0,
+                y=y,
+                width=12,
+            )
+        )
+        widgets.append(
+            _metric_widget(
+                title="7. Disk Spill Analysis (MB & Spilling Query Count)",
+                metrics=[
+                    [ns, "total_disk_spill_mb", *_dims("query_resource")],
+                    [ns, "disk_spill_queries_count", *_dims("query_resource")],
+                ],
+                region=region,
+                x=12,
+                y=y,
+                width=12,
+            )
+        )
+    else:
+        widgets.append(
+            _disabled_widget(
+                title="6. Query Resource Consumption",
+                collector_name="query_resource",
+                x=0,
+                y=y,
+                width=12,
+            )
+        )
+        widgets.append(
+            _disabled_widget(
+                title="7. Disk Spill Analysis",
+                collector_name="query_resource",
+                x=12,
+                y=y,
+                width=12,
+            )
+        )
+    y += 6
+
+    # 8. Workload and Concurrency & 9. Failed Queries
+    if config.collectors.workload.enabled:
+        widgets.append(
+            _metric_widget(
+                title="8. Workload and Concurrency",
+                metrics=[
+                    [ns, "active_queries_count", *_dims("workload")],
+                    [ns, "queued_queries_count", *_dims("workload")],
+                    [ns, "completed_queries_count", *_dims("workload")],
+                    [ns, "query_throughput_per_min", *_dims("workload")],
+                ],
+                region=region,
+                x=0,
+                y=y,
+                width=12,
+            )
+        )
+        widgets.append(
+            _metric_widget(
+                title="9. Failed & Cancelled Queries",
+                metrics=[
+                    [ns, "failed_queries_count", *_dims("workload")],
+                    [ns, "cancelled_queries_count", *_dims("workload")],
+                    [ns, "query_failure_rate_pct", *_dims("workload")],
+                ],
+                region=region,
+                x=12,
+                y=y,
+                width=12,
+            )
+        )
+    else:
+        widgets.append(
+            _disabled_widget(
+                title="8. Workload and Concurrency", collector_name="workload", x=0, y=y, width=12
+            )
+        )
+        widgets.append(
+            _disabled_widget(
+                title="9. Failed Queries", collector_name="workload", x=12, y=y, width=12
+            )
+        )
+    y += 6
+
+    # 10. Storage Growth & 11. Table Health
+    if config.collectors.storage.enabled:
+        widgets.append(
+            _metric_widget(
+                title="10. Storage Growth & Total Capacity",
+                metrics=[
+                    [ns, "total_storage_gb", *_dims("storage")],
+                    [ns, "storage_growth_pct", *_dims("storage")],
+                ],
+                region=region,
+                x=0,
+                y=y,
+                width=12,
+                period=3600,
+            )
+        )
+    else:
+        widgets.append(
+            _disabled_widget(
+                title="10. Storage Growth", collector_name="storage", x=0, y=y, width=12
+            )
+        )
+
+    if config.collectors.table_health.enabled:
+        widgets.append(
+            _metric_widget(
+                title="11. Table Health (Vacuum / Analyze / Skew)",
+                metrics=[
+                    [ns, "tables_needing_vacuum_count", *_dims("table_health")],
+                    [ns, "tables_needing_analyze_count", *_dims("table_health")],
+                    [ns, "max_table_unsorted_pct", *_dims("table_health")],
+                    [ns, "max_table_skew_rows", *_dims("table_health")],
+                ],
+                region=region,
+                x=12,
+                y=y,
+                width=12,
+                period=3600,
+            )
+        )
+    else:
+        widgets.append(
+            _disabled_widget(
+                title="11. Table Health", collector_name="table_health", x=12, y=y, width=12
+            )
+        )
+    y += 6
+
+    # 12. Monitoring Collector Health
+    enabled_collectors = config.collectors.enabled_names()
+    health_metrics: list[list[Any]] = []
+    for cname in enabled_collectors:
+        health_metrics.append([ns, "collector_health", *_dims(cname)])
+    widgets.append(
+        _metric_widget(
+            title="12. Monitoring Collector Health (1 = Healthy, 0 = Failed)",
+            metrics=health_metrics or [[ns, "collector_health"]],
+            region=region,
+            x=0,
+            y=y,
+            width=24,
+            period=300,
+            stat="Minimum",
+        )
+    )
+
+    return {"widgets": widgets}
+
+
+def render_cloudwatch_dashboard_json(config: RedWatchConfig) -> str:
+    """Serialize the CloudWatch dashboard body to formatted JSON."""
+    return json.dumps(build_cloudwatch_dashboard(config), indent=2)

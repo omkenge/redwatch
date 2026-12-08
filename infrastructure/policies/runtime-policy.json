@@ -1,0 +1,84 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "RedshiftDataApiReadOnly",
+      "Effect": "Allow",
+      "Action": [
+        "redshift-data:ExecuteStatement",
+        "redshift-data:DescribeStatement",
+        "redshift-data:GetStatementResult",
+        "redshift-data:ListStatements"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "RedshiftIAMTemporaryCredentials",
+      "Effect": "Allow",
+      "Action": [
+        "redshift:GetClusterCredentials",
+        "redshift-serverless:GetCredentials"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "ReadRedshiftClusterAndCloudWatchMetrics",
+      "Effect": "Allow",
+      "Action": [
+        "cloudwatch:GetMetricStatistics",
+        "cloudwatch:ListMetrics",
+        "redshift:DescribeClusters",
+        "redshift-serverless:GetWorkgroup"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "PublishRedWatchCustomMetrics",
+      "Effect": "Allow",
+      "Action": "cloudwatch:PutMetricData",
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "cloudwatch:namespace": "RedWatch/Redshift"
+        }
+      }
+    },
+    {
+      "Sid": "PublishRedWatchDetailLogs",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogGroup",
+        "logs:CreateLogStream",
+        "logs:PutLogEvents"
+      ],
+      "Resource": [
+        "arn:aws:logs:*:*:log-group:/redwatch/*:*",
+        "arn:aws:logs:*:*:log-group:/aws/lambda/redwatch-*:*"
+      ]
+    },
+    {
+      "Sid": "OptionalS3HistoricalParquetExport",
+      "Effect": "Allow",
+      "Action": [
+        "s3:PutObject",
+        "s3:ListBucket"
+      ],
+      "Resource": [
+        "arn:aws:s3:::redwatch-*",
+        "arn:aws:s3:::redwatch-*/*"
+      ]
+    },
+    {
+      "Sid": "OptionalSecretsManagerRead",
+      "Effect": "Allow",
+      "Action": "secretsmanager:GetSecretValue",
+      "Resource": "arn:aws:secretsmanager:*:*:secret:redwatch/*"
+    },
+    {
+      "Sid": "CallerIdentityLookup",
+      "Effect": "Allow",
+      "Action": "sts:GetCallerIdentity",
+      "Resource": "*"
+    }
+  ]
+}

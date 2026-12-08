@@ -1,0 +1,21 @@
+services:
+  redwatch:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: redwatch:1.0.0
+    container_name: redwatch-monitor
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      REDWATCH_CONFIG_PATH: /app/config/redwatch.yaml
+      REDWATCH_PROMETHEUS_ENABLED: "true"
+      REDWATCH_PROMETHEUS_PORT: "9108"
+    ports:
+      - "9108:9108"
+    volumes:
+      - ./redwatch.example.yaml:/app/config/redwatch.yaml:ro
+      - ${HOME}/.aws:/home/redwatch/.aws:ro
+    command: ["run", "--loop", "--interval", "300"]
+    stop_grace_period: 15s

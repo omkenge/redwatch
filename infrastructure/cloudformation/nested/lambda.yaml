@@ -1,0 +1,97 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: RedWatch Nested Stack - Collector AWS Lambda Function
+
+Parameters:
+  Environment:
+    Type: String
+  AwsRegion:
+    Type: String
+  RedshiftDeploymentType:
+    Type: String
+  ClusterIdentifier:
+    Type: String
+    Default: ""
+  WorkgroupName:
+    Type: String
+    Default: ""
+  DatabaseName:
+    Type: String
+    Default: dev
+  AuthenticationMode:
+    Type: String
+    Default: iam
+  DbUser:
+    Type: String
+    Default: redwatch_monitor
+  SecretArn:
+    Type: String
+    Default: ""
+  EnabledCollectors:
+    Type: String
+  CloudWatchNamespace:
+    Type: String
+  DetailLogGroupName:
+    Type: String
+  EnableS3Export:
+    Type: String
+    Default: "false"
+  S3BucketName:
+    Type: String
+    Default: ""
+  RuntimeRoleArn:
+    Type: String
+  CodeS3Bucket:
+    Type: String
+  CodeS3Key:
+    Type: String
+
+Resources:
+  CollectorLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/redwatch-${Environment}-collector"
+      RetentionInDays: 30
+
+  CollectorFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: CollectorLogGroup
+    Properties:
+      FunctionName: !Sub "redwatch-${Environment}-collector"
+      Description: RedWatch shared Redshift observability engine Lambda runner.
+      Runtime: python3.12
+      Handler: handler.lambda_handler
+      Role: !Ref RuntimeRoleArn
+      Timeout: 300
+      MemorySize: 512
+      Code:
+        S3Bucket: !Ref CodeS3Bucket
+        S3Key: !Ref CodeS3Key
+      Environment:
+        Variables:
+          REDWATCH_ENVIRONMENT: !Ref Environment
+          REDWATCH_AWS_REGION: !Ref AwsRegion
+          REDWATCH_REDSHIFT_TYPE: !Ref RedshiftDeploymentType
+          REDWATCH_REDSHIFT_CLUSTER_ID: !Ref ClusterIdentifier
+          REDWATCH_REDSHIFT_WORKGROUP: !Ref WorkgroupName
+          REDWATCH_REDSHIFT_DATABASE: !Ref DatabaseName
+          REDWATCH_REDSHIFT_AUTH: !Ref AuthenticationMode
+          REDWATCH_REDSHIFT_DB_USER: !Ref DbUser
+          REDWATCH_REDSHIFT_SECRET_ARN: !Ref SecretArn
+          REDWATCH_ENABLED_COLLECTORS: !Ref EnabledCollectors
+          REDWATCH_CW_ENABLED: "true"
+          REDWATCH_CW_NAMESPACE: !Ref CloudWatchNamespace
+          REDWATCH_CW_LOG_GROUP: !Ref DetailLogGroupName
+          REDWATCH_S3_ENABLED: !Ref EnableS3Export
+          REDWATCH_S3_BUCKET: !Ref S3BucketName
+          REDWATCH_SQL_DIR: /var/task/sql
+      Tags:
+        - Key: Project
+          Value: redwatch
+        - Key: Environment
+          Value: !Ref Environment
+
+Outputs:
+  CollectorFunctionArn:
+    Value: !GetAtt CollectorFunction.Arn
+  CollectorFunctionName:
+    Value: !Ref CollectorFunction
