@@ -26,6 +26,7 @@ from redwatch.core.registry import CollectorRegistry, ExporterRegistry
 from redwatch.processing.pipeline import ProcessingEngine
 from redwatch.utils.errors import RedWatchError
 from redwatch.utils.logging import get_correlation_id, get_logger, set_correlation_id
+from redwatch.utils.redaction import redact_secrets
 
 logger = get_logger("core.engine")
 
@@ -101,24 +102,26 @@ class MonitoringEngine:
             )
         except RedWatchError as exc:
             elapsed = round(time.monotonic() - start, 4)
+            safe_err = redact_secrets(str(exc))
             logger.error(
                 "Collector failed with RedWatchError",
                 extra={
                     "collector": collector.name,
                     "cluster_id": context.cluster_id,
                     "error_code": exc.error_code,
-                    "error": str(exc),
+                    "error": safe_err,
                 },
             )
             return CollectionResult(
                 collector=collector.name,
                 status=CollectorStatus.FAILED,
                 duration_seconds=elapsed,
-                error_message=str(exc),
+                error_message=safe_err,
                 error_code=exc.error_code,
             )
         except Exception as exc:  # noqa: BLE001
             elapsed = round(time.monotonic() - start, 4)
+            safe_err = redact_secrets(str(exc))
             logger.exception(
                 "Collector failed unexpectedly",
                 extra={"collector": collector.name, "cluster_id": context.cluster_id},
@@ -127,7 +130,7 @@ class MonitoringEngine:
                 collector=collector.name,
                 status=CollectorStatus.FAILED,
                 duration_seconds=elapsed,
-                error_message=str(exc),
+                error_message=safe_err,
                 error_code="UNEXPECTED_ERROR",
             )
 
@@ -275,7 +278,7 @@ class MonitoringEngine:
                         exporter=exporter.name,
                         success=False,
                         exported_count=0,
-                        error_message=str(exc),
+                        error_message=redact_secrets(str(exc)),
                     )
                 )
 

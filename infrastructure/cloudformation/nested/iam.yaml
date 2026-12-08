@@ -35,6 +35,9 @@ Resources:
             Principal:
               Service: lambda.amazonaws.com
             Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
       Policies:
         - PolicyName: redwatch-runtime-policy
           PolicyDocument:
@@ -46,18 +49,23 @@ Resources:
                   - logs:CreateLogGroup
                   - logs:CreateLogStream
                   - logs:PutLogEvents
-                Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/redwatch-*:*"
+                Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/redwatch-${Environment}-collector:*"
               - Sid: RedWatchDetailLogs
                 Effect: Allow
                 Action:
                   - logs:CreateLogGroup
                   - logs:CreateLogStream
                   - logs:PutLogEvents
-                Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/redwatch/*:*"
-              - Sid: RedshiftDataApiReadOnly
+                Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/redwatch/${Environment}/*:*"
+              - Sid: RedshiftDataApiExecute
+                Effect: Allow
+                Action: redshift-data:ExecuteStatement
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:redshift:${AWS::Region}:${AWS::AccountId}:cluster:*"
+                  - !Sub "arn:${AWS::Partition}:redshift-serverless:${AWS::Region}:${AWS::AccountId}:workgroup/*"
+              - Sid: RedshiftDataApiReadResults
                 Effect: Allow
                 Action:
-                  - redshift-data:ExecuteStatement
                   - redshift-data:DescribeStatement
                   - redshift-data:GetStatementResult
                   - redshift-data:ListStatements
@@ -67,7 +75,11 @@ Resources:
                 Action:
                   - redshift:GetClusterCredentials
                   - redshift-serverless:GetCredentials
-                Resource: "*"
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:redshift:${AWS::Region}:${AWS::AccountId}:cluster:*"
+                  - !Sub "arn:${AWS::Partition}:redshift:${AWS::Region}:${AWS::AccountId}:dbname:*/*"
+                  - !Sub "arn:${AWS::Partition}:redshift:${AWS::Region}:${AWS::AccountId}:dbuser:*/*"
+                  - !Sub "arn:${AWS::Partition}:redshift-serverless:${AWS::Region}:${AWS::AccountId}:workgroup/*"
               - Sid: ReadCloudWatchAndRedshiftMetadata
                 Effect: Allow
                 Action:
@@ -114,6 +126,9 @@ Resources:
             Principal:
               Service: scheduler.amazonaws.com
             Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
       Policies:
         - PolicyName: redwatch-scheduler-invoke-lambda
           PolicyDocument:

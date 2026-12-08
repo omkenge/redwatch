@@ -12,8 +12,16 @@ services:
       REDWATCH_CONFIG_PATH: /app/config/redwatch.yaml
       REDWATCH_PROMETHEUS_ENABLED: "true"
       REDWATCH_PROMETHEUS_PORT: "9108"
+      REDWATCH_PROMETHEUS_BIND_ADDRESS: "0.0.0.0"
     ports:
-      - "9108:9108"
+      - "127.0.0.1:9108:9108"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     volumes:
       - ./redwatch.example.yaml:/app/config/redwatch.yaml:ro
       - ${HOME}/.aws:/home/redwatch/.aws:ro

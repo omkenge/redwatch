@@ -10,7 +10,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from redwatch.utils.redaction import redact_secrets
+from redwatch.utils.redaction import redact_data, redact_secrets
 
 _correlation_id_var: contextvars.ContextVar[str] = contextvars.ContextVar(
     "redwatch_correlation_id",
@@ -75,13 +75,17 @@ class JsonFormatter(logging.Formatter):
         }
         for key, value in record.__dict__.items():
             if key not in self._RESERVED and not key.startswith("_"):
-                if isinstance(value, str):
-                    payload[key] = redact_secrets(value)
-                else:
-                    payload[key] = value
+                payload[key] = redact_data(value)
         if record.exc_info:
             payload["exception"] = redact_secrets(self.formatException(record.exc_info))
         return json.dumps(payload, default=str)
+
+
+class RedactingFormatter(logging.Formatter):
+    """Plain-text log formatter that scrubs credentials and tokens."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        return redact_secrets(super().format(record))
 
 
 def configure_logging(level: str = "INFO", *, json_format: bool = True) -> None:
@@ -94,7 +98,7 @@ def configure_logging(level: str = "INFO", *, json_format: bool = True) -> None:
         handler.setFormatter(JsonFormatter())
     else:
         handler.setFormatter(
-            logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+            RedactingFormatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s")
         )
     root.addHandler(handler)
     root.propagate = False

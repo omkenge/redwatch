@@ -22,6 +22,14 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "history" {
   }
 }
 
+resource "aws_s3_bucket_versioning" "history" {
+  count  = local.create_s3_bucket ? 1 : 0
+  bucket = aws_s3_bucket.history[0].id
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
 resource "aws_s3_bucket_lifecycle_configuration" "history" {
   count  = local.create_s3_bucket ? 1 : 0
   bucket = aws_s3_bucket.history[0].id
@@ -30,6 +38,9 @@ resource "aws_s3_bucket_lifecycle_configuration" "history" {
     status = "Enabled"
     expiration {
       days = var.retention_period_days
+    }
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
     }
   }
 }

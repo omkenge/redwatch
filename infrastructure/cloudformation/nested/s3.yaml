@@ -31,6 +31,8 @@ Resources:
           - Id: ExpireHistoricalParquet
             Status: Enabled
             ExpirationInDays: !Ref RetentionPeriodDays
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
 
   HistoricalBucketPolicy:
     Type: AWS::S3::BucketPolicy

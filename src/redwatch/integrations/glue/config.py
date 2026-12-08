@@ -8,12 +8,18 @@ from pydantic import BaseModel, Field
 class GlueIcebergConfig(BaseModel):
     """Configuration for AWS Glue 4.0+ native Apache Iceberg jobs."""
 
-    catalog_name: str = Field(default="glue_catalog", min_length=1)
-    database_name: str = Field(default="redwatch_iceberg_db", min_length=1)
-    table_name: str = Field(default="redshift_metrics_iceberg", min_length=1)
+    catalog_name: str = Field(
+        default="glue_catalog", min_length=1, pattern=r"^[A-Za-z_][A-Za-z0-9_]*$"
+    )
+    database_name: str = Field(
+        default="redwatch_iceberg_db", min_length=1, pattern=r"^[A-Za-z_][A-Za-z0-9_]*$"
+    )
+    table_name: str = Field(
+        default="redshift_metrics_iceberg", min_length=1, pattern=r"^[A-Za-z_][A-Za-z0-9_]*$"
+    )
     warehouse_s3_uri: str = Field(
         default="s3://your-redwatch-lakehouse-bucket/iceberg-warehouse/",
-        pattern=r"^s3://.+",
+        pattern=r"^s3://[^\s'\"]+$",
     )
     glue_version: str = Field(default="4.0")
 

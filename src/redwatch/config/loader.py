@@ -14,7 +14,22 @@ from pydantic import ValidationError
 from redwatch.config.schema import CURRENT_CONFIG_VERSION, RedWatchConfig
 from redwatch.utils.errors import ConfigurationError
 
-_FORBIDDEN_SECRET_KEYS = frozenset({"password", "aws_secret_access_key", "aws_access_key_id"})
+_FORBIDDEN_SECRET_KEYS = frozenset(
+    {
+        "password",
+        "db_password",
+        "passphrase",
+        "aws_secret_access_key",
+        "aws_access_key_id",
+        "aws_session_token",
+        "secret_access_key",
+        "access_key_id",
+        "session_token",
+        "private_key",
+        "api_key",
+        "client_secret",
+    }
+)
 
 
 def _parse_bool(raw: str) -> bool:
@@ -96,6 +111,7 @@ _ENV_MAP: dict[str, tuple[tuple[str, ...], str]] = {
     "REDWATCH_S3_PREFIX": (("exporters", "s3", "prefix"), "str"),
     "REDWATCH_PROMETHEUS_ENABLED": (("exporters", "prometheus", "enabled"), "bool"),
     "REDWATCH_PROMETHEUS_PORT": (("exporters", "prometheus", "port"), "int"),
+    "REDWATCH_PROMETHEUS_BIND_ADDRESS": (("exporters", "prometheus", "bind_address"), "str"),
     "REDWATCH_LOG_LEVEL": (("runtime", "log_level"), "str"),
 }
 
