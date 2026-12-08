@@ -715,6 +715,177 @@
       "type": "metric",
       "x": 0,
       "y": 52,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "metrics": [
+          [
+            "RedWatch/Redshift",
+            "query_sla_compliance_pct",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "kpi"
+          ],
+          [
+            "RedWatch/Redshift",
+            "query_success_rate_pct",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "kpi"
+          ],
+          [
+            "RedWatch/Redshift",
+            "etl_failure_rate_pct",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "kpi"
+          ],
+          [
+            "RedWatch/Redshift",
+            "queue_wait_ratio_pct",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "kpi"
+          ],
+          [
+            "RedWatch/Redshift",
+            "spill_query_ratio_pct",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "kpi"
+          ]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "region": "ap-south-1",
+        "stat": "Average",
+        "period": 900,
+        "title": "17. VP & Data Engineering Reliability KPIs (%)",
+        "yAxis": {
+          "left": {
+            "label": "Percent"
+          }
+        }
+      }
+    },
+    {
+      "type": "metric",
+      "x": 12,
+      "y": 52,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "metrics": [
+          [
+            "RedWatch/Redshift",
+            "etl_pipeline_queries_count",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "kpi"
+          ],
+          [
+            "RedWatch/Redshift",
+            "bi_select_queries_count",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "kpi"
+          ],
+          [
+            "RedWatch/Redshift",
+            "zero_row_heavy_scan_queries_count",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "kpi"
+          ],
+          [
+            "RedWatch/Redshift",
+            "wasted_scan_gb",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "kpi"
+          ],
+          [
+            "RedWatch/Redshift",
+            "estimated_query_scan_cost_usd",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "kpi"
+          ],
+          [
+            "RedWatch/Redshift",
+            "active_distinct_users_count",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "kpi"
+          ]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "region": "ap-south-1",
+        "stat": "Average",
+        "period": 900,
+        "title": "18. Pipeline, FinOps & Custom KPIs"
+      }
+    },
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 58,
       "width": 24,
       "height": 6,
       "properties": {
@@ -790,6 +961,18 @@
             "dev",
             "Collector",
             "table_health"
+          ],
+          [
+            "RedWatch/Redshift",
+            "collector_health",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "kpi"
           ]
         ],
         "view": "timeSeries",
@@ -797,7 +980,7 @@
         "region": "ap-south-1",
         "stat": "Minimum",
         "period": 300,
-        "title": "17. Monitoring Collector Health (1 = Healthy, 0 = Failed)",
+        "title": "19. Monitoring Collector Health (1 = Healthy, 0 = Failed)",
         "yAxis": {
           "left": {
             "label": "Status"

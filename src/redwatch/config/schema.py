@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from redwatch.types import AuthMode, RedshiftDeploymentType
+from redwatch.types import AuthMode, MetricUnit, RedshiftDeploymentType
 
 CURRENT_CONFIG_VERSION = "1.0"
 
@@ -127,6 +127,57 @@ class TableHealthCollectorConfig(BaseCollectorConfig):
     top_n_tables: int = Field(default=25, ge=1, le=200)
 
 
+class CustomKpiDefinition(BaseModel):
+    """Developer-defined custom read-only SQL KPI emitted by KpiCollector."""
+
+    name: str = Field(min_length=2, max_length=64, pattern=r"^[a-zA-Z][a-zA-Z0-9_]*$")
+    sql: str = Field(min_length=6, max_length=4000)
+    unit: MetricUnit = Field(default=MetricUnit.NONE)
+    audience: str = Field(default="developer", min_length=1, max_length=32, pattern=_SAFE_NAME_RE)
+    description: str = Field(default="", max_length=256)
+
+    @field_validator("sql")
+    @classmethod
+    def _validate_custom_kpi_sql(cls, value: str) -> str:
+        from redwatch.connectors.sql_loader import validate_read_only_sql
+        from redwatch.utils.errors import CollectorError
+
+        try:
+            rendered = value.format(
+                lookback_minutes=60,
+                sla_seconds=30,
+                high_scan_mb_threshold=100,
+            )
+            validate_read_only_sql(rendered)
+        except KeyError as exc:
+            raise ValueError(f"Unsupported placeholder {exc} in custom KPI SQL") from exc
+        except CollectorError as exc:
+            raise ValueError(str(exc)) from exc
+        return value.strip()
+
+
+class KpiCollectorConfig(BaseCollectorConfig):
+    """Configurable VP, Data Engineering, DBA, FinOps, and custom SQL KPIs."""
+
+    interval_seconds: int = Field(default=900, ge=60, le=86400)
+    lookback_minutes: int = Field(default=60, ge=5, le=1440)
+    sla_seconds: float = Field(default=30.0, ge=1.0, le=3600.0)
+    high_scan_mb_threshold: float = Field(default=100.0, ge=1.0, le=1048576.0)
+    cost_per_tb_scanned_usd: float = Field(default=5.0, ge=0.0, le=1000.0)
+    enabled_kpis: list[str] = Field(default_factory=list)
+    custom_kpis: list[CustomKpiDefinition] = Field(default_factory=list)
+
+    @field_validator("enabled_kpis")
+    @classmethod
+    def _validate_kpi_names(cls, values: list[str]) -> list[str]:
+        cleaned: list[str] = []
+        for item in values:
+            name = item.strip()
+            if name:
+                cleaned.append(name)
+        return cleaned
+
+
 class CollectorsConfig(BaseModel):
     """Collector-specific enablement and interval settings."""
 
@@ -142,6 +193,7 @@ class CollectorsConfig(BaseModel):
     )
     workload: WorkloadCollectorConfig = Field(default_factory=WorkloadCollectorConfig)
     table_health: TableHealthCollectorConfig = Field(default_factory=TableHealthCollectorConfig)
+    kpi: KpiCollectorConfig = Field(default_factory=KpiCollectorConfig)
 
     def enabled_names(self) -> list[str]:
         """Return enabled collector names in deterministic execution order."""
@@ -152,6 +204,7 @@ class CollectorsConfig(BaseModel):
             "cluster_health",
             "workload",
             "table_health",
+            "kpi",
         )
         return [name for name in order if getattr(self, name).enabled]
 

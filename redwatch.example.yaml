@@ -44,6 +44,23 @@ collectors:
     enabled: true
     interval_seconds: 3600
     top_n_tables: 25
+  kpi:
+    enabled: true
+    interval_seconds: 900
+    lookback_minutes: 60
+    sla_seconds: 30.0
+    high_scan_mb_threshold: 100.0
+    cost_per_tb_scanned_usd: 5.0
+    # Leave empty (or ["all"]) to emit all 15 built-in VP / Data Engineering / DBA / FinOps KPIs,
+    # or list any subset (run `redwatch kpis` to browse available KPIs):
+    enabled_kpis: []
+    # Developers can also define custom read-only SQL KPIs:
+    # custom_kpis:
+    #   - name: vip_bi_queries_last_hour
+    #     sql: "SELECT COUNT(*) AS kpi_value FROM sys_query_history WHERE query_type = 'SELECT' AND start_time >= DATEADD(minute, -{lookback_minutes}, GETDATE())"
+    #     unit: Count
+    #     audience: vp
+    #     description: "BI SELECT queries in lookback window"
 
 exporters:
   cloudwatch:

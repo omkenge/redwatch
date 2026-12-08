@@ -17,3 +17,16 @@ class AuthMode(StrEnum):
 
     IAM = "iam"
     SECRETS_MANAGER = "secrets_manager"
+
+
+class MetricUnit(StrEnum):
+    """Normalized metric units compatible with CloudWatch and analytical sinks."""
+
+    COUNT = "Count"
+    SECONDS = "Seconds"
+    MILLISECONDS = "Milliseconds"
+    BYTES = "Bytes"
+    MEGABYTES = "Megabytes"
+    GIGABYTES = "Gigabytes"
+    PERCENT = "Percent"
+    NONE = "None"
