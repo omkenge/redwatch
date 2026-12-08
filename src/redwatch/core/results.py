@@ -8,8 +8,11 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from redwatch.core.models import (
+    BlockingChain,
     Finding,
     HealthScore,
+    LockRecord,
+    MaintenanceAction,
     QueryExecutionStats,
     QueryRecord,
     RootCauseHypothesis,
@@ -101,3 +104,16 @@ class QueryComparisonResult(BaseModel):
 
     def to_json(self, *, indent: int = 2) -> str:
         return self.model_dump_json(indent=indent)
+
+
+class BlockingAnalysisResult(BaseReport):
+    """Structured blocking-lock and session contention diagnostic result."""
+
+    locks: list[LockRecord] = Field(default_factory=list)
+    chains: list[BlockingChain] = Field(default_factory=list)
+
+
+class MaintenancePlanResult(BaseReport):
+    """Read-only VACUUM / ANALYZE / schema optimization advisor report."""
+
+    actions: list[MaintenanceAction] = Field(default_factory=list)

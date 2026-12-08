@@ -47,9 +47,13 @@ _PROVISIONED_ONLY_VIEWS = frozenset(
         "svl_query_report",
         "stv_inflight",
         "stv_recents",
+        "stv_locks",
+        "stv_sessions",
+        "svv_transactions",
         "stl_query",
         "stl_wlm_query",
         "stl_alert_event_log",
+        "stl_load_errors",
         "svv_diskusage",
     }
 )
@@ -60,9 +64,11 @@ _UNIFIED_VIEWS = (
     "sys_query_text",
     "sys_session_history",
     "sys_transaction_history",
+    "sys_load_error_detail",
     "svv_table_info",
     "svv_tables",
     "svv_columns",
+    "svv_databases",
     "svv_schemata",
     "svv_external_tables",
 )

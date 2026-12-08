@@ -13,6 +13,8 @@
 - **Table & Storage Observability**: Physical metadata from `SVV_TABLE_INFO`, `SVV_TABLES`, `SVV_COLUMNS`, and `SVV_DISKUSAGE` (skew, unsorted %, `stats_off`, sort keys, storage growth).
 - **Workload Management (WLM)**: Queue wait, execution time, service-class breakdown (`STL_WLM_QUERY` on Provisioned; `SYS_QUERY_HISTORY` breakdown on Serverless).
 - **12 Deterministic Intelligence Rules**: `SLOW_QUERY`, `QUERY_REGRESSION`, `HIGH_SCAN_VOLUME`, `DISK_SPILL`, `TABLE_SKEW`, `TABLE_UNSORTED`, `STALE_STATISTICS`, `HIGH_CPU`, `STORAGE_PRESSURE`, `WORKLOAD_QUEUEING`, `TABLE_GROWTH_ANOMALY`, and `QUERY_FAILURE_SPIKE`—plus custom rule registration.
+- **Sessions, Locks & Diagnostics**: Active sessions, relation lock trees & blocking chains (`SVV_TRANSACTIONS`), planner alert events (`STL_ALERT_EVENT_LOG`), COPY load errors (`STL_LOAD_ERRORS` / `SYS_LOAD_ERROR_DETAIL`), Spectrum external tables (`SVV_EXTERNAL_TABLES`), per-user resource rollups, and read-only `VACUUM`/`ANALYZE` plans.
+- **Domain Namespaces**: Discover features quickly via `rw.cluster`, `rw.queries`, `rw.tables`, `rw.storage`, `rw.workload`, `rw.sessions`, `rw.catalog`, and `rw.diagnostics`.
 - **Optional Historical Persistence**: Works statelessly, or stores snapshots in-memory (`memory://`), SQLite (`sqlite:///redshift_history.db`), or PostgreSQL (`postgresql://...`).
 - **Safety by Default**: Strict read-only SQL validation, explicit-column projections (no `SELECT *`), bounded queries, and automatic credential/SQL-literal masking.
 
@@ -106,11 +108,12 @@ print(cmp.summary)
 
 ## Documentation
 
+- [Folder Structure & Quick Feature Locator](docs/folder-structure.md)
 - [Installation Guide](docs/installation.md)
 - [Authentication Guide](docs/authentication.md)
 - [API Reference](docs/api-reference.md)
 - [System Views, Permissions & Compatibility](docs/system-views-and-permissions.md)
 - [Architecture & Performance Considerations](docs/architecture.md)
 - [Troubleshooting Guide](docs/troubleshooting.md)
-- [Runnable Examples](examples/)
+- [Runnable Examples](examples/README.md)
 - [Changelog](CHANGELOG.md) | [Contributing](CONTRIBUTING.md) | [Security](SECURITY.md)

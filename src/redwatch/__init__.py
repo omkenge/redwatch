@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from redwatch.client import RedshiftWatch
+from redwatch.client import RedshiftWatch, list_supported_modules
 from redwatch.config import (
     AuthMethod,
     DeploymentType,
@@ -11,14 +11,23 @@ from redwatch.config import (
     TransportMode,
 )
 from redwatch.core import (
+    AlertEventRecord,
     BaseReport,
+    BlockingAnalysisResult,
+    BlockingChain,
     CapabilityStatus,
     ClusterInfo,
     ClusterInspectionResult,
     ClusterMetrics,
+    DatabaseSummary,
+    ExternalTableInfo,
     Finding,
     HealthFactor,
     HealthScore,
+    LoadErrorRecord,
+    LockRecord,
+    MaintenanceAction,
+    MaintenancePlanResult,
     QueryAnalysisResult,
     QueryComparisonResult,
     QueryDetailStep,
@@ -26,6 +35,7 @@ from redwatch.core import (
     QueryRecord,
     RedshiftCapabilities,
     RootCauseHypothesis,
+    SessionRecord,
     Severity,
     StorageInspectionResult,
     StorageSummary,
@@ -34,6 +44,7 @@ from redwatch.core import (
     TableInspectionResult,
     TableSkewInfo,
     TableSortInfo,
+    UserWorkloadStat,
     WlmQueueStat,
     WorkloadAnalysisResult,
     WorkloadSummary,
@@ -64,22 +75,31 @@ from redwatch.intelligence import Rule, RuleContext, RuleRegistry
 __version__ = "1.0.0"
 
 __all__ = [
+    "AlertEventRecord",
     "AuthMethod",
     "AuthenticationError",
     "BaseReport",
+    "BlockingAnalysisResult",
+    "BlockingChain",
     "CapabilityStatus",
     "ClusterInfo",
     "ClusterInspectionResult",
     "ClusterMetrics",
     "ConfigurationError",
     "ConnectionError",
+    "DatabaseSummary",
     "DeploymentType",
+    "ExternalTableInfo",
     "Finding",
     "HealthFactor",
     "HealthScore",
     "HistoryStore",
     "HistoryStoreError",
     "InMemoryHistoryStore",
+    "LoadErrorRecord",
+    "LockRecord",
+    "MaintenanceAction",
+    "MaintenancePlanResult",
     "OptionalDependencyError",
     "PermissionError",
     "PostgresHistoryStore",
@@ -101,6 +121,7 @@ __all__ = [
     "RuleRegistry",
     "RuleThresholdConfig",
     "SQLiteHistoryStore",
+    "SessionRecord",
     "Severity",
     "StorageInspectionResult",
     "StorageSummary",
@@ -112,6 +133,7 @@ __all__ = [
     "ThrottlingError",
     "TransportMode",
     "UnsupportedCapabilityError",
+    "UserWorkloadStat",
     "WlmQueueStat",
     "WorkloadAnalysisResult",
     "WorkloadSummary",
@@ -119,5 +141,6 @@ __all__ = [
     "export_json",
     "export_parquet",
     "findings_to_dataframe",
+    "list_supported_modules",
     "to_dataframe",
 ]
