@@ -11,6 +11,5 @@ dist/
 build/
 .env
 redwatch.yaml
-*.tfstate
-*.tfstate.backup
-.terraform/
+*.db
+*.sqlite*

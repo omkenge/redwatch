@@ -1,10 +1,12 @@
-"""Sensitive credential and SQL literal redaction helpers."""
+"""Credential masking and SQL literal redaction utilities."""
 
 from __future__ import annotations
 
+import logging
 import re
+from typing import Any
 
-_CREDENTIAL_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+_CREDENTIAL_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (
         re.compile(r"(CREDENTIALS\s+')(?:''|\\.|[^'\\])*(')", re.IGNORECASE | re.DOTALL),
         r"\1[REDACTED]\2",
@@ -34,10 +36,7 @@ _CREDENTIAL_PATTERNS: list[tuple[re.Pattern[str], str]] = [
         ),
         r"\1[REDACTED]",
     ),
-    (
-        re.compile(r"(\bPASSWORD\s+')(?:''|\\.|[^'\\])*(')", re.IGNORECASE),
-        r"\1[REDACTED]\2",
-    ),
+    (re.compile(r"(\bPASSWORD\s+')(?:''|\\.|[^'\\])*(')", re.IGNORECASE), r"\1[REDACTED]\2"),
     (
         re.compile(
             r"(\b(?:password|db_password|passphrase|secret|client_secret|token|session_token|"
@@ -47,34 +46,82 @@ _CREDENTIAL_PATTERNS: list[tuple[re.Pattern[str], str]] = [
         ),
         r"\1[REDACTED]",
     ),
-]
+)
 
-_STRING_LITERAL_PATTERN = re.compile(r"'(?:''|\\.|[^'\\])*'")
-_DOLLAR_QUOTED_PATTERN = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)?\$[\s\S]*?\$\1\$")
+_STRING_LITERAL_RE = re.compile(r"'(?:''|\\.|[^'\\])*'")
+_DOLLAR_LITERAL_RE = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)?\$[\s\S]*?\$\1\$")
 
 
-def redact_secrets(text: str) -> str:
-    """Scrub credentials, AWS keys, connection passwords, and tokens from text."""
+def mask_secrets(text: str) -> str:
+    """Mask passwords, AWS keys, connection URIs, and tokens in arbitrary text."""
     result = text
     for pattern, replacement in _CREDENTIAL_PATTERNS:
         result = pattern.sub(replacement, result)
     return result
 
 
-def redact_query_text(
-    query_text: str | None,
+def redact_sql(
+    sql: str | None,
     *,
     redact_literals: bool = True,
-    max_length: int = 512,
+    max_length: int = 1000,
 ) -> str:
-    """Redact credentials and optionally string literals from SQL query text."""
-    if not query_text:
+    """Scrub secrets and optionally string literals from SQL query text."""
+    if not sql:
         return ""
-    cleaned = redact_secrets(query_text)
+    cleaned = mask_secrets(sql)
     if redact_literals:
-        cleaned = _STRING_LITERAL_PATTERN.sub("'[REDACTED]'", cleaned)
-        cleaned = _DOLLAR_QUOTED_PATTERN.sub("$$[REDACTED]$$", cleaned)
+        cleaned = _STRING_LITERAL_RE.sub("'[REDACTED]'", cleaned)
+        cleaned = _DOLLAR_LITERAL_RE.sub("$$[REDACTED]$$", cleaned)
     cleaned = " ".join(cleaned.split())
     if len(cleaned) > max_length:
         return cleaned[: max_length - 3] + "..."
     return cleaned
+
+
+def mask_mapping(mapping: dict[str, Any]) -> dict[str, Any]:
+    """Return a shallow-safe copy of a mapping with sensitive keys and strings masked."""
+    sensitive_keys = {
+        "password",
+        "secret",
+        "aws_secret_access_key",
+        "aws_session_token",
+        "token",
+        "api_key",
+        "private_key",
+    }
+    masked: dict[str, Any] = {}
+    for k, v in mapping.items():
+        if k.lower() in sensitive_keys:
+            masked[k] = "[REDACTED]"
+        elif isinstance(v, str):
+            masked[k] = mask_secrets(v)
+        elif isinstance(v, dict):
+            masked[k] = mask_mapping(v)
+        else:
+            masked[k] = v
+    return masked
+
+
+class RedactingLogFilter(logging.Filter):
+    """Logging filter that masks credentials in log messages."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.msg, str):
+            record.msg = mask_secrets(record.msg)
+        if record.args:
+            if isinstance(record.args, tuple):
+                record.args = tuple(
+                    mask_secrets(a) if isinstance(a, str) else a for a in record.args
+                )
+            elif isinstance(record.args, dict):
+                record.args = mask_mapping(record.args)
+        return True
+
+
+def get_logger(name: str) -> logging.Logger:
+    """Return a Redwatch logger configured with secret-masking filter."""
+    logger = logging.getLogger(f"redwatch.{name}")
+    if not any(isinstance(f, RedactingLogFilter) for f in logger.filters):
+        logger.addFilter(RedactingLogFilter())
+    return logger

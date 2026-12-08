@@ -1,369 +1,558 @@
-"""Simple Python SDK entrypoint for extracting Redshift KPIs and metadata."""
+"""RedshiftWatch — Primary Python SDK entrypoint for Amazon Redshift observability."""
 
 from __future__ import annotations
 
-from collections import defaultdict
 from collections.abc import Sequence
-from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-from redwatch.connector import RedshiftDataApiConnector
-from redwatch.errors import ConfigurationError
-from redwatch.kpis import compute_kpis, list_kpis
-from redwatch.models import (
-    AuthMode,
-    KpiResult,
-    MetricUnit,
-    QueryResourceInfo,
-    RedshiftDeploymentType,
-    RedshiftTarget,
-    SlowQueryInfo,
-    StorageMetadata,
-    TableHealthInfo,
-    TableStorageInfo,
-    WorkloadSummary,
+from pydantic import SecretStr
+
+from redwatch.analysis import QueryAnalyzer, TableAnalyzer, WorkloadAnalyzer, correlate_root_causes
+from redwatch.collectors import (
+    ClusterCollector,
+    QueryCollector,
+    StorageCollector,
+    TableCollector,
+    WorkloadCollector,
 )
-from redwatch.redaction import redact_query_text
-from redwatch.sql_guard import load_sql, validate_read_only_sql
+from redwatch.config import AuthMethod, DeploymentType, RedwatchConfig, TransportMode
+from redwatch.core import (
+    BaseReport,
+    ClusterInfo,
+    ClusterInspectionResult,
+    ClusterMetrics,
+    Finding,
+    QueryAnalysisResult,
+    QueryComparisonResult,
+    QueryDetailStep,
+    QueryExecutionStats,
+    QueryRecord,
+    RedshiftCapabilities,
+    StorageInspectionResult,
+    StorageSummary,
+    TableColumnInfo,
+    TableInfo,
+    TableInspectionResult,
+    TableSkewInfo,
+    TableSortInfo,
+    WlmQueueStat,
+    WorkloadAnalysisResult,
+    WorkloadSummary,
+    probe_capabilities,
+)
+from redwatch.core.connection import RedshiftConnection
+from redwatch.exceptions import ConfigurationError, HistoryStoreError
+from redwatch.history import HistoryStore, create_history_store, parse_window_hours
+from redwatch.intelligence import (
+    Rule,
+    RuleContext,
+    RuleRegistry,
+    compute_health_score,
+    detect_anomalies,
+    extract_recommendations,
+)
 
 
-class RedWatchClient:
-    """Simple Python SDK for extracting Amazon Redshift KPIs and metadata via Data API."""
+class RedshiftWatch:
+    """Production Python SDK for deep Amazon Redshift observability."""
 
     def __init__(
         self,
-        target: RedshiftTarget,
         *,
-        client: Any | None = None,
+        host: str | None = None,
+        port: int = 5439,
+        database: str = "dev",
+        user: str | None = None,
+        password: str | None = None,
+        cluster_identifier: str | None = None,
+        workgroup_name: str | None = None,
+        deployment_type: DeploymentType | str | None = None,
+        auth: AuthMethod | str | None = None,
+        db_user: str | None = None,
+        region: str = "us-east-1",
         profile: str | None = None,
-        sql_dir: str | Path | None = None,
+        assume_role_arn: str | None = None,
+        assume_role_external_id: str | None = None,
+        secret_arn: str | None = None,
+        read_only: bool = True,
+        query_timeout_seconds: float = 60.0,
+        cache_ttl_seconds: float = 30.0,
+        history_store: str | HistoryStore | None = None,
+        config: RedwatchConfig | None = None,
+        connection: RedshiftConnection | None = None,
     ) -> None:
-        self._target = target
-        self._sql_dir = sql_dir
-        self._connector = RedshiftDataApiConnector(target, client=client, profile=profile)
-
-    @classmethod
-    def provisioned(
-        cls,
-        *,
-        cluster_identifier: str,
-        database: str = "dev",
-        db_user: str | None = "redwatch_monitor",
-        secret_arn: str | None = None,
-        region: str = "us-east-1",
-        profile: str | None = None,
-        query_timeout_seconds: float = 60.0,
-        sql_dir: str | Path | None = None,
-        client: Any | None = None,
-    ) -> RedWatchClient:
-        """Create a client for an Amazon Redshift Provisioned cluster."""
-        auth = AuthMode.SECRETS_MANAGER if secret_arn else AuthMode.IAM
-        target = RedshiftTarget(
-            deployment_type=RedshiftDeploymentType.PROVISIONED,
-            region=region,
-            database=database,
-            cluster_identifier=cluster_identifier,
-            authentication=auth,
-            db_user=None if secret_arn else db_user,
-            secret_arn=secret_arn,
-            query_timeout_seconds=query_timeout_seconds,
-        )
-        return cls(target, client=client, profile=profile, sql_dir=sql_dir)
-
-    @classmethod
-    def serverless(
-        cls,
-        *,
-        workgroup_name: str,
-        database: str = "dev",
-        secret_arn: str | None = None,
-        region: str = "us-east-1",
-        profile: str | None = None,
-        query_timeout_seconds: float = 60.0,
-        sql_dir: str | Path | None = None,
-        client: Any | None = None,
-    ) -> RedWatchClient:
-        """Create a client for an Amazon Redshift Serverless workgroup."""
-        auth = AuthMode.SECRETS_MANAGER if secret_arn else AuthMode.IAM
-        target = RedshiftTarget(
-            deployment_type=RedshiftDeploymentType.SERVERLESS,
-            region=region,
-            database=database,
-            workgroup_name=workgroup_name,
-            authentication=auth,
-            secret_arn=secret_arn,
-            query_timeout_seconds=query_timeout_seconds,
-        )
-        return cls(target, client=client, profile=profile, sql_dir=sql_dir)
-
-    @staticmethod
-    def available_kpis(*, audience: str | None = None) -> list[dict[str, Any]]:
-        """List all built-in KPIs so developers can inspect names, units, and audiences."""
-        return [
-            {
-                "name": k.name,
-                "unit": k.unit.value,
-                "audience": list(k.audience),
-                "description": k.description,
-            }
-            for k in list_kpis(audience=audience)
-        ]
-
-    def ping(self) -> bool:
-        """Verify Redshift Data API connectivity with a lightweight SELECT 1 probe."""
-        res = self._connector.run_query("SELECT 1 AS ok", statement_name="redwatch-ping")
-        return bool(res.rows)
-
-    def get_kpis(
-        self,
-        names: Sequence[str] | None = None,
-        *,
-        audience: str | None = None,
-        lookback_minutes: int = 60,
-        sla_seconds: float = 30.0,
-        high_scan_mb_threshold: float = 100.0,
-        cost_per_tb_scanned_usd: float = 5.0,
-    ) -> dict[str, KpiResult]:
-        """Fetch all KPIs or any selected subset/audience for VP, Data Eng, DBA, and FinOps."""
-        # Validate requested names before hitting Redshift.
-        if names is not None:
-            compute_kpis({}, names=names, audience=audience)
-
-        sla_us = max(1, int(round(sla_seconds * 1_000_000)))
-        high_scan_bytes = max(1, int(round(high_scan_mb_threshold * 1024 * 1024)))
-        sql = load_sql(
-            "kpi.sql",
-            params={
-                "lookback_minutes": max(1, int(lookback_minutes)),
-                "sla_us": sla_us,
-                "high_scan_bytes": high_scan_bytes,
-            },
-            sql_dir=self._sql_dir,
-        )
-        res = self._connector.run_query(sql, statement_name="redwatch-kpi")
-        row = res.rows[0] if res.rows else {}
-        return compute_kpis(
-            row,
-            names=names,
-            audience=audience,
-            cost_per_tb_scanned_usd=cost_per_tb_scanned_usd,
-        )
-
-    def get_kpi(
-        self,
-        name: str,
-        *,
-        lookback_minutes: int = 60,
-        sla_seconds: float = 30.0,
-        high_scan_mb_threshold: float = 100.0,
-        cost_per_tb_scanned_usd: float = 5.0,
-    ) -> KpiResult:
-        """Fetch a single built-in KPI by name."""
-        results = self.get_kpis(
-            names=[name],
-            lookback_minutes=lookback_minutes,
-            sla_seconds=sla_seconds,
-            high_scan_mb_threshold=high_scan_mb_threshold,
-            cost_per_tb_scanned_usd=cost_per_tb_scanned_usd,
-        )
-        if name not in results:
-            raise ConfigurationError(f"KPI '{name}' produced no result")
-        return results[name]
-
-    def run_custom_kpi(
-        self,
-        name: str,
-        sql: str,
-        *,
-        unit: MetricUnit | str = MetricUnit.NONE,
-        audience: str = "developer",
-        description: str = "",
-    ) -> KpiResult:
-        """Run any developer-supplied read-only SQL query returning a scalar KPI value."""
-        validate_read_only_sql(sql)
-        res = self._connector.run_query(sql, statement_name=f"redwatch-custom-{name}")
-        val = 0.0
-        if res.rows:
-            first_row = res.rows[0]
-            if "kpi_value" in first_row:
-                val = float(first_row["kpi_value"] or 0.0)
-            elif first_row:
-                val = float(next(iter(first_row.values())) or 0.0)
-        resolved_unit = unit if isinstance(unit, MetricUnit) else MetricUnit(str(unit))
-        return KpiResult(
-            name=name,
-            value=round(val, 4),
-            unit=resolved_unit,
-            audience=(audience,),
-            description=description,
-            source="custom",
-        )
-
-    def get_storage_metadata(self, *, top_n_tables: int = 25) -> StorageMetadata:
-        """Extract cluster, schema, and top-N table storage metadata from svv_table_info."""
-        fetch_limit = max(top_n_tables, 500)
-        sql = load_sql("storage.sql", params={"limit": fetch_limit}, sql_dir=self._sql_dir)
-        res = self._connector.run_query(sql, statement_name="redwatch-storage")
-
-        total_mb = 0.0
-        total_rows = 0
-        schema_mb: dict[str, float] = defaultdict(float)
-        tables: list[TableStorageInfo] = []
-
-        for idx, row in enumerate(res.rows):
-            size_mb = float(row.get("size_mb") or 0.0)
-            row_count = int(row.get("row_count") or 0)
-            schema_name = str(row.get("schema_name") or "public")
-            total_mb += size_mb
-            total_rows += row_count
-            schema_mb[schema_name] += size_mb
-
-            if idx < top_n_tables:
-                tables.append(
-                    TableStorageInfo(
-                        database=str(row.get("database_name") or self._target.database),
-                        schema_name=schema_name,
-                        table_name=str(row.get("table_name") or "unknown"),
-                        table_id=row.get("table_id"),
-                        size_mb=size_mb,
-                        size_gb=round(size_mb / 1024.0, 4),
-                        row_count=row_count,
-                        pct_used=float(row.get("pct_used") or 0.0),
-                    )
-                )
-
-        return StorageMetadata(
-            total_storage_gb=round(total_mb / 1024.0, 4),
-            total_row_count=total_rows,
-            table_count=len(res.rows),
-            schema_storage_gb={k: round(v / 1024.0, 4) for k, v in sorted(schema_mb.items())},
-            tables=tables,
-        )
-
-    def get_table_health(self, *, top_n_tables: int = 25) -> list[TableHealthInfo]:
-        """Extract table maintenance metadata (unsorted %, stats_off, row skew)."""
-        sql = load_sql(
-            "table_health.sql", params={"limit": max(1, top_n_tables)}, sql_dir=self._sql_dir
-        )
-        res = self._connector.run_query(sql, statement_name="redwatch-table-health")
-        items: list[TableHealthInfo] = []
-        for row in res.rows:
-            unsorted = float(row.get("unsorted_pct") or 0.0)
-            stats_off = float(row.get("stats_off_pct") or 0.0)
-            items.append(
-                TableHealthInfo(
-                    database=str(row.get("database_name") or self._target.database),
-                    schema_name=str(row.get("schema_name") or "public"),
-                    table_name=str(row.get("table_name") or "unknown"),
-                    size_mb=float(row.get("size_mb") or 0.0),
-                    unsorted_pct=unsorted,
-                    stats_off_pct=stats_off,
-                    skew_rows=float(row.get("skew_rows") or 0.0),
-                    diststyle=str(row.get("diststyle") or "UNKNOWN"),
-                    sortkey1=str(row.get("sortkey1") or "NONE"),
-                    needs_vacuum=unsorted >= 20.0,
-                    needs_analyze=stats_off >= 10.0,
+        if config is not None:
+            self._config = config
+        else:
+            resolved_type = (
+                DeploymentType(deployment_type)
+                if deployment_type is not None
+                else (
+                    DeploymentType.SERVERLESS
+                    if workgroup_name and not cluster_identifier
+                    else DeploymentType.PROVISIONED
                 )
             )
-        return items
+            if auth is not None:
+                resolved_auth = AuthMethod(auth)
+            elif secret_arn:
+                resolved_auth = AuthMethod.SECRETS_MANAGER
+            elif password is not None:
+                resolved_auth = AuthMethod.PASSWORD
+            else:
+                resolved_auth = AuthMethod.IAM
+
+            transport = (
+                TransportMode.DIRECT
+                if resolved_auth == AuthMethod.PASSWORD
+                else TransportMode.DATA_API
+            )
+            try:
+                self._config = RedwatchConfig(
+                    deployment_type=resolved_type,
+                    auth=resolved_auth,
+                    transport=transport,
+                    host=host,
+                    port=port,
+                    database=database,
+                    user=user,
+                    password=SecretStr(password) if password is not None else None,
+                    cluster_identifier=cluster_identifier,
+                    workgroup_name=workgroup_name,
+                    db_user=db_user or user,
+                    region=region,
+                    profile=profile,
+                    assume_role_arn=assume_role_arn,
+                    assume_role_external_id=assume_role_external_id,
+                    secret_arn=secret_arn,
+                    read_only=read_only,
+                    query_timeout_seconds=query_timeout_seconds,
+                    cache_ttl_seconds=cache_ttl_seconds,
+                    history_store=history_store if isinstance(history_store, str) else None,
+                )
+            except Exception as exc:
+                raise ConfigurationError(f"Invalid Redwatch configuration: {exc}") from exc
+
+        self._conn = connection or RedshiftConnection(self._config)
+        self._history: HistoryStore | None = (
+            history_store
+            if isinstance(history_store, HistoryStore)
+            else create_history_store(self._config.history_store)
+        )
+        self._rules = RuleRegistry()
+
+        self._cluster = ClusterCollector(self._conn, self._config)
+        self._queries = QueryCollector(self._conn, self._config)
+        self._tables = TableCollector(self._conn, self._config)
+        self._storage = StorageCollector(self._conn, self._config)
+        self._workload = WorkloadCollector(self._conn, self._config)
+
+        self._query_analyzer = QueryAnalyzer(
+            self._queries, self._config, self._rules, self._history
+        )
+        self._table_analyzer = TableAnalyzer(
+            self._tables, self._config, self._rules, self._history
+        )
+        self._workload_analyzer = WorkloadAnalyzer(
+            self._workload, self._queries, self._cluster, self._config, self._rules
+        )
+
+    def __enter__(self) -> RedshiftWatch:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
+
+    @property
+    def config(self) -> RedwatchConfig:
+        """Return active SDK configuration."""
+        return self._config
+
+    @property
+    def history(self) -> HistoryStore | None:
+        """Return optional configured HistoryStore."""
+        return self._history
+
+    def close(self) -> None:
+        """Close connection pools, caches, and optional history store handles."""
+        self._conn.close()
+        if self._history is not None:
+            self._history.close()
+
+    # ------------------------------------------------------------------
+    # Connectivity & Capabilities
+    # ------------------------------------------------------------------
+    def test_connection(self) -> bool:
+        """Verify live connectivity to Redshift using a read-only SELECT 1 probe."""
+        return self._conn.test_connection()
+
+    def get_capabilities(self, *, probe_permissions: bool = False) -> RedshiftCapabilities:
+        """Inspect deployment-aware and permission-aware system-view capabilities."""
+        cw_ok = False
+        if probe_permissions:
+            try:
+                self._cluster.get_connection_metrics(hours=1)
+                cw_ok = True
+            except Exception:  # noqa: BLE001
+                cw_ok = False
+        return probe_capabilities(
+            self._conn,
+            self._config.deployment_type,
+            self._config.transport,
+            probe_permissions=probe_permissions,
+            cloudwatch_available=cw_ok,
+        )
+
+    # ------------------------------------------------------------------
+    # Module 1: Cluster Observability
+    # ------------------------------------------------------------------
+    def get_cluster_info(self) -> ClusterInfo:
+        return self._cluster.get_cluster_info()
+
+    def get_cluster_metrics(self, *, hours: int = 24, period: int = 300) -> ClusterMetrics:
+        return self._cluster.get_cluster_metrics(hours=hours, period=period)
+
+    def get_cpu_utilization(self, *, hours: int = 24, period: int = 300) -> Any:
+        return self._cluster.get_cpu_utilization(hours=hours, period=period)
+
+    def get_storage_utilization(self, *, hours: int = 24, period: int = 300) -> Any:
+        return self._cluster.get_storage_utilization(hours=hours, period=period)
+
+    def get_connection_metrics(self, *, hours: int = 24, period: int = 300) -> Any:
+        return self._cluster.get_connection_metrics(hours=hours, period=period)
+
+    def get_serverless_metrics(self, *, hours: int = 24, period: int = 300) -> ClusterMetrics:
+        return self._cluster.get_serverless_metrics(hours=hours, period=period)
+
+    def inspect_cluster(self, *, hours: int = 24, period: int = 300) -> ClusterInspectionResult:
+        """Inspect cluster infrastructure metrics and evaluate cluster-level rules."""
+        info = self.get_cluster_info()
+        metrics = self.get_cluster_metrics(hours=hours, period=period)
+        ctx = RuleContext(cluster_metrics=metrics)
+        findings = detect_anomalies(ctx, registry=self._rules, rule_configs=self._config.rules)
+        metric_map = {
+            "status": info.status,
+            "cpu_utilization_pct": metrics.cpu_utilization_pct,
+            "percentage_disk_space_used": metrics.percentage_disk_space_used,
+            "database_connections": metrics.database_connections,
+            "compute_capacity_rpus": metrics.compute_capacity_rpus,
+        }
+        return ClusterInspectionResult(
+            summary=(
+                f"Cluster {info.target_id} ({info.deployment_type.value}, status={info.status})"
+            ),
+            metrics=metric_map,
+            findings=findings,
+            recommendations=extract_recommendations(findings),
+            evidence={"unsupported_metrics": metrics.unsupported_metrics},
+            health_score=compute_health_score(findings),
+            root_causes=correlate_root_causes(findings, metrics=metric_map),
+            target_id=info.target_id,
+        )
+
+    # ------------------------------------------------------------------
+    # Module 2 & 3: Query Observability & Deep Diagnostics
+    # ------------------------------------------------------------------
+    def get_query_history(
+        self,
+        *,
+        hours: int = 24,
+        limit: int = 200,
+        user_id: int | None = None,
+        database: str | None = None,
+        query_type: str | None = None,
+        status: str | None = None,
+        min_duration_seconds: float | None = None,
+    ) -> list[QueryRecord]:
+        return self._queries.get_query_history(
+            hours=hours,
+            limit=limit,
+            user_id=user_id,
+            database=database,
+            query_type=query_type,
+            status=status,
+            min_duration_seconds=min_duration_seconds,
+        )
 
     def get_slow_queries(
+        self, *, hours: int = 24, threshold_seconds: float = 60.0, limit: int = 50
+    ) -> list[QueryRecord]:
+        return self._queries.get_slow_queries(
+            hours=hours, threshold_seconds=threshold_seconds, limit=limit
+        )
+
+    def get_failed_queries(self, *, hours: int = 24, limit: int = 50) -> list[QueryRecord]:
+        return self._queries.get_failed_queries(hours=hours, limit=limit)
+
+    def get_running_queries(self, *, limit: int = 100) -> list[QueryRecord]:
+        return self._queries.get_running_queries(limit=limit)
+
+    def get_query_details(self, query_id: int) -> list[QueryDetailStep]:
+        return self._queries.get_query_details(query_id=query_id)
+
+    def get_expensive_queries(self, *, hours: int = 24, limit: int = 20) -> list[QueryRecord]:
+        return self._queries.get_expensive_queries(hours=hours, limit=limit)
+
+    def get_query_execution_stats(
+        self, query_id: int, *, include_explain: bool = False
+    ) -> QueryExecutionStats:
+        return self._queries.get_query_execution_stats(
+            query_id=query_id, include_explain=include_explain
+        )
+
+    def analyze_query(self, query_id: int, *, include_explain: bool = False) -> QueryAnalysisResult:
+        return self._query_analyzer.analyze_query(query_id, include_explain=include_explain)
+
+    # ------------------------------------------------------------------
+    # Module 4 & 7: Table Observability & Deep Inspection
+    # ------------------------------------------------------------------
+    def list_tables(self, *, schema: str | None = None, limit: int = 500) -> list[dict[str, Any]]:
+        return self._tables.list_tables(schema=schema, limit=limit)
+
+    def get_table_stats(self, *, schema: str | None = None, limit: int = 500) -> list[TableInfo]:
+        return self._tables.get_table_stats(schema=schema, limit=limit)
+
+    def get_table_size(self, schema: str, table: str) -> TableInfo | None:
+        return self._tables.get_table_size(schema, table)
+
+    def get_table_distribution(self, schema: str, table: str) -> dict[str, Any]:
+        return self._tables.get_table_distribution(schema, table)
+
+    def get_table_sort_info(self, schema: str, table: str) -> TableSortInfo | None:
+        return self._tables.get_table_sort_info(schema, table)
+
+    def get_table_skew(self, schema: str, table: str) -> TableSkewInfo | None:
+        return self._tables.get_table_skew(schema, table)
+
+    def get_table_columns(self, schema: str, table: str) -> list[TableColumnInfo]:
+        return self._tables.get_table_columns(schema, table)
+
+    def inspect_table(
+        self, schema: str, table: str, *, depth: str = "deep"
+    ) -> TableInspectionResult:
+        return self._table_analyzer.inspect_table(schema, table, depth=depth)
+
+    # ------------------------------------------------------------------
+    # Module 5: Storage Observability
+    # ------------------------------------------------------------------
+    def get_storage_summary(self, *, top_n_largest: int = 20, limit: int = 500) -> StorageSummary:
+        return self._storage.get_storage_summary(top_n_largest=top_n_largest, limit=limit)
+
+    def get_largest_tables(self, *, limit: int = 20) -> list[TableInfo]:
+        return self._storage.get_largest_tables(limit=limit)
+
+    def get_table_growth(
+        self, schema: str, table: str, *, hours: int = 168
+    ) -> list[dict[str, Any]]:
+        """Return historical table size snapshots (requires configured history_store)."""
+        if self._history is None:
+            raise HistoryStoreError(
+                "get_table_growth() requires a configured history_store "
+                "(e.g. history_store='sqlite:///redshift_history.db')."
+            )
+        return self._history.get_table_size_history(f"{schema}.{table}", hours=hours)
+
+    def get_storage_trends(self, *, hours: int = 168) -> list[dict[str, Any]]:
+        """Return historical cluster storage totals (requires configured history_store)."""
+        if self._history is None:
+            raise HistoryStoreError(
+                "get_storage_trends() requires a configured history_store "
+                "(e.g. history_store='sqlite:///redshift_history.db')."
+            )
+        return self._history.get_storage_trends(hours=hours)
+
+    def inspect_storage(self, *, top_n_largest: int = 20) -> StorageInspectionResult:
+        """Inspect storage distribution and evaluate table storage growth anomalies."""
+        summary = self.get_storage_summary(top_n_largest=top_n_largest)
+        prev_sizes: dict[str, float] = {}
+        if self._history is not None:
+            for tbl in summary.largest_tables:
+                fq = f"{tbl.schema_name}.{tbl.table_name}"
+                prev = self._history.get_previous_table_size(fq, current_size_mb=tbl.size_mb)
+                if prev is not None:
+                    prev_sizes[fq] = prev
+        ctx = RuleContext(tables=summary.largest_tables, table_previous_sizes_mb=prev_sizes)
+        findings = detect_anomalies(ctx, registry=self._rules, rule_configs=self._config.rules)
+        metrics = {
+            "total_size_gb": summary.total_size_gb,
+            "total_rows": summary.total_rows,
+            "table_count": summary.table_count,
+            "schema_count": summary.schema_count,
+        }
+        return StorageInspectionResult(
+            summary=f"Storage: {summary.total_size_gb:.2f} GB across {summary.table_count} tables",
+            metrics=metrics,
+            findings=findings,
+            recommendations=extract_recommendations(findings),
+            evidence={"by_schema_mb": summary.by_schema_mb},
+            health_score=compute_health_score(findings),
+            root_causes=correlate_root_causes(findings, metrics=metrics),
+            storage=summary,
+        )
+
+    # ------------------------------------------------------------------
+    # Module 6: Workload Management Observability
+    # ------------------------------------------------------------------
+    def get_wlm_metrics(self, *, hours: int = 24) -> list[WlmQueueStat]:
+        return self._workload.get_wlm_metrics(hours=hours)
+
+    def get_queue_statistics(self, *, hours: int = 24) -> list[WlmQueueStat]:
+        return self._workload.get_queue_statistics(hours=hours)
+
+    def get_workload_summary(self, *, hours: int = 24) -> WorkloadSummary:
+        return self._workload.get_workload_summary(hours=hours)
+
+    def analyze_workload(self, *, hours: int = 24) -> WorkloadAnalysisResult:
+        return self._workload_analyzer.analyze_workload(hours=hours)
+
+    # ------------------------------------------------------------------
+    # Module 8, 9, 10: Rules, Anomaly Detection, Historical Comparison
+    # ------------------------------------------------------------------
+    def configure_rules(self, overrides: dict[str, dict[str, Any]]) -> None:
+        """Update thresholds or enable/disable built-in intelligence rules."""
+        self._config.apply_rule_overrides(overrides)
+
+    def register_rule(self, rule: Rule, *, overwrite: bool = True) -> None:
+        """Register a custom developer-defined intelligence rule."""
+        self._rules.register(rule, overwrite=overwrite)
+
+    def detect_anomalies(self, *, hours: int = 24) -> BaseReport:
+        """Run bounded concurrent telemetry collection + full rule & root-cause analysis."""
+        with ThreadPoolExecutor(max_workers=min(4, self._config.max_concurrency)) as pool:
+            f_queries = pool.submit(self.get_query_history, hours=hours, limit=100)
+            f_tables = pool.submit(self.get_table_stats, limit=200)
+            f_workload = pool.submit(self.get_workload_summary, hours=hours)
+
+            queries = f_queries.result()
+            tables = f_tables.result()
+            workload = f_workload.result()
+
+        cluster_metrics: ClusterMetrics | None = None
+        try:
+            cluster_metrics = self.get_cluster_metrics(hours=hours)
+        except Exception:  # noqa: BLE001
+            cluster_metrics = None
+
+        baselines: dict[int, float] = {}
+        prev_sizes: dict[str, float] = {}
+        if self._history is not None:
+            for q in queries:
+                b = self._history.get_query_baseline(q.query_id)
+                if b is not None:
+                    baselines[q.query_id] = b
+            for t in tables:
+                fq = f"{t.schema_name}.{t.table_name}"
+                p = self._history.get_previous_table_size(fq, current_size_mb=t.size_mb)
+                if p is not None:
+                    prev_sizes[fq] = p
+
+        ctx = RuleContext(
+            cluster_metrics=cluster_metrics,
+            queries=queries,
+            tables=tables,
+            workload=workload,
+            query_baselines=baselines,
+            table_previous_sizes_mb=prev_sizes,
+        )
+        findings: list[Finding] = detect_anomalies(
+            ctx, registry=self._rules, rule_configs=self._config.rules
+        )
+        metrics: dict[str, Any] = {
+            "queries_analyzed": len(queries),
+            "tables_analyzed": len(tables),
+            "failure_rate_pct": workload.failure_rate_pct,
+            "avg_queue_seconds": workload.avg_queue_seconds,
+            "cpu_utilization_pct": cluster_metrics.cpu_utilization_pct if cluster_metrics else None,
+        }
+        return BaseReport(
+            summary=f"Evaluated {len(self._rules.list_rules())} rules: {len(findings)} finding(s).",
+            metrics=metrics,
+            findings=findings,
+            recommendations=extract_recommendations(findings),
+            health_score=compute_health_score(findings),
+            root_causes=correlate_root_causes(findings, metrics=metrics),
+        )
+
+    def record_snapshot(self, *, hours: int = 24) -> int:
+        """Persist current query runs, table sizes, storage total, and findings to history_store."""
+        if self._history is None:
+            raise HistoryStoreError(
+                "record_snapshot() requires a configured history_store "
+                "(e.g. history_store='sqlite:///redshift_history.db')."
+            )
+        queries = self.get_query_history(hours=hours, limit=200)
+        storage = self.get_storage_summary(top_n_largest=200)
+        workload = self.get_workload_summary(hours=hours)
+
+        for q in queries:
+            self._history.record_query_run(
+                query_id=q.query_id,
+                execution_seconds=q.execution_seconds,
+                queue_seconds=q.queue_seconds,
+                recorded_at=q.start_time,
+            )
+        for tbl in storage.largest_tables:
+            self._history.record_table_size(
+                table_fqn=f"{tbl.schema_name}.{tbl.table_name}",
+                size_mb=tbl.size_mb,
+                row_count=tbl.row_count,
+            )
+        self._history.record_storage_total(
+            total_size_gb=storage.total_size_gb, table_count=storage.table_count
+        )
+        self._history.record_workload(workload)
+        report = self.detect_anomalies(hours=hours)
+        self._history.record_findings(report.findings)
+        return len(queries) + len(storage.largest_tables)
+
+    def compare_query_performance(
         self,
+        query_id: int,
         *,
-        top_n: int = 30,
-        lookback_minutes: int = 60,
-        redact_literals: bool = True,
-    ) -> list[SlowQueryInfo]:
-        """Extract top-N slowest queries from sys_query_history with SQL redaction."""
-        sql = load_sql(
-            "query_performance.sql",
-            params={"top_n": max(1, top_n), "lookback_minutes": max(1, lookback_minutes)},
-            sql_dir=self._sql_dir,
-        )
-        res = self._connector.run_query(sql, statement_name="redwatch-slow-queries")
-        return [
-            SlowQueryInfo(
-                query_id=str(row.get("query_id") or ""),
-                database_name=str(row.get("database_name") or self._target.database),
-                user_id=row.get("user_id"),
-                query_type=str(row.get("query_type") or "UNKNOWN"),
-                status=str(row.get("status") or "unknown"),
-                execution_seconds=round(float(row.get("execution_seconds") or 0.0), 4),
-                queue_seconds=round(float(row.get("queue_seconds") or 0.0), 4),
-                elapsed_seconds=round(float(row.get("elapsed_seconds") or 0.0), 4),
-                returned_rows=int(row.get("returned_rows") or 0),
-                returned_bytes=int(row.get("returned_bytes") or 0),
-                query_text=redact_query_text(
-                    str(row.get("query_text") or ""),
-                    redact_literals=redact_literals,
-                ),
+        current_window: str = "24h",
+        baseline_window: str = "7d",
+    ) -> QueryComparisonResult:
+        """Compare stored query performance across two time windows (requires history_store)."""
+        if self._history is None:
+            raise HistoryStoreError(
+                "compare_query_performance() requires a configured history_store."
             )
-            for row in res.rows
-        ]
+        cur_hours = parse_window_hours(current_window)
+        base_hours = parse_window_hours(baseline_window)
+        cur_obs = self._history.get_query_observations(query_id, hours=cur_hours)
+        base_obs = self._history.get_query_observations(query_id, hours=base_hours)
 
-    def get_query_resources(
-        self,
-        *,
-        top_n: int = 30,
-        lookback_minutes: int = 60,
-    ) -> list[QueryResourceInfo]:
-        """Extract per-query scan volume and disk spill metadata."""
-        sql = load_sql(
-            "query_resource.sql",
-            params={"top_n": max(1, top_n), "lookback_minutes": max(1, lookback_minutes)},
-            sql_dir=self._sql_dir,
-        )
-        res = self._connector.run_query(sql, statement_name="redwatch-query-resources")
-        items: list[QueryResourceInfo] = []
-        for row in res.rows:
-            scan_mb = float(row.get("scan_bytes") or 0.0) / (1024.0 * 1024.0)
-            spill_mb = float(row.get("spilled_local_blocks") or 0.0) + float(
-                row.get("spilled_remote_blocks") or 0.0
-            )
-            items.append(
-                QueryResourceInfo(
-                    query_id=str(row.get("query_id") or ""),
-                    database_name=str(row.get("database_name") or self._target.database),
-                    user_id=row.get("user_id"),
-                    query_type=str(row.get("query_type") or "UNKNOWN"),
-                    status=str(row.get("status") or "unknown"),
-                    scan_mb=round(scan_mb, 4),
-                    spill_mb=round(spill_mb, 4),
-                    blocks_read=float(row.get("blocks_read") or 0.0),
-                    blocks_write=float(row.get("blocks_write") or 0.0),
-                    is_diskbased=bool(int(row.get("is_diskbased") or 0)) or spill_mb > 0,
-                )
-            )
-        return items
+        cur_avg = (sum(v for _, v in cur_obs) / len(cur_obs)) if cur_obs else None
+        base_avg = (sum(v for _, v in base_obs) / len(base_obs)) if base_obs else None
+        ratio: float | None = None
+        regressed = False
+        multiplier = self._config.rules["query_regression"].multiplier or 1.5
+        if cur_avg is not None and base_avg is not None and base_avg > 0:
+            ratio = round(cur_avg / base_avg, 4)
+            regressed = ratio >= multiplier
 
-    def get_workload_summary(self, *, lookback_minutes: int = 15) -> WorkloadSummary:
-        """Extract concurrency, queued, completed, failed, and throughput metadata."""
-        lookback = max(1, int(lookback_minutes))
-        sql = load_sql(
-            "workload.sql",
-            params={"lookback_minutes": lookback},
-            sql_dir=self._sql_dir,
-        )
-        res = self._connector.run_query(sql, statement_name="redwatch-workload")
-        row = res.rows[0] if res.rows else {}
-        total = int(row.get("total_queries") or 0)
-        failed = int(row.get("failed_queries") or 0)
-        return WorkloadSummary(
-            active_queries=int(row.get("active_queries") or 0),
-            queued_queries=int(row.get("queued_queries") or 0),
-            completed_queries=int(row.get("completed_queries") or 0),
-            failed_queries=failed,
-            cancelled_queries=int(row.get("cancelled_queries") or 0),
-            total_queries=total,
-            throughput_per_min=round(total / float(lookback), 4),
-            failure_rate_pct=round((failed / total) * 100.0, 4) if total > 0 else 0.0,
-            avg_queue_seconds=round(float(row.get("avg_queue_seconds") or 0.0), 4),
+        if cur_avg is None or base_avg is None:
+            summary = f"Insufficient historical observations for query {query_id}."
+        else:
+            summary = (
+                f"Query {query_id}: current={cur_avg:.2f}s ({current_window}), "
+                f"baseline={base_avg:.2f}s ({baseline_window}), ratio={ratio:.2f}x"
+            )
+        return QueryComparisonResult(
+            query_id=query_id,
+            current_window=current_window,
+            baseline_window=baseline_window,
+            current_avg_seconds=round(cur_avg, 4) if cur_avg is not None else None,
+            baseline_avg_seconds=round(base_avg, 4) if base_avg is not None else None,
+            regression_ratio=ratio,
+            regressed=regressed,
+            sample_count_current=len(cur_obs),
+            sample_count_baseline=len(base_obs),
+            summary=summary,
         )
 
-    def get_active_sessions(self) -> int:
-        """Return count of currently active Redshift sessions from sys_session_history."""
-        sql = load_sql("cluster_health_probe.sql", sql_dir=self._sql_dir)
-        res = self._connector.run_query(sql, statement_name="redwatch-active-sessions")
-        if not res.rows:
-            return 0
-        return int(res.rows[0].get("active_sessions") or 0)
+
+def list_supported_modules() -> Sequence[str]:
+    """Return built-in Redwatch observability modules."""
+    return ("cluster", "queries", "tables", "storage", "workload", "intelligence", "history")
