@@ -11,24 +11,34 @@ from pydantic import SecretStr
 from redwatch.analysis import QueryAnalyzer, TableAnalyzer, WorkloadAnalyzer, correlate_root_causes
 from redwatch.collectors import (
     ClusterCollector,
+    DiagnosticsCollector,
     QueryCollector,
+    SessionCollector,
     StorageCollector,
     TableCollector,
     WorkloadCollector,
 )
 from redwatch.config import AuthMethod, DeploymentType, RedwatchConfig, TransportMode
 from redwatch.core import (
+    AlertEventRecord,
     BaseReport,
+    BlockingAnalysisResult,
     ClusterInfo,
     ClusterInspectionResult,
     ClusterMetrics,
+    DatabaseSummary,
+    ExternalTableInfo,
     Finding,
+    LoadErrorRecord,
+    LockRecord,
+    MaintenancePlanResult,
     QueryAnalysisResult,
     QueryComparisonResult,
     QueryDetailStep,
     QueryExecutionStats,
     QueryRecord,
     RedshiftCapabilities,
+    SessionRecord,
     StorageInspectionResult,
     StorageSummary,
     TableColumnInfo,
@@ -36,6 +46,7 @@ from redwatch.core import (
     TableInspectionResult,
     TableSkewInfo,
     TableSortInfo,
+    UserWorkloadStat,
     WlmQueueStat,
     WorkloadAnalysisResult,
     WorkloadSummary,
@@ -51,6 +62,16 @@ from redwatch.intelligence import (
     compute_health_score,
     detect_anomalies,
     extract_recommendations,
+)
+from redwatch.namespaces import (
+    CatalogNamespace,
+    ClusterNamespace,
+    DiagnosticsNamespace,
+    QueriesNamespace,
+    SessionsNamespace,
+    StorageNamespace,
+    TablesNamespace,
+    WorkloadNamespace,
 )
 
 
@@ -147,6 +168,8 @@ class RedshiftWatch:
         self._tables = TableCollector(self._conn, self._config)
         self._storage = StorageCollector(self._conn, self._config)
         self._workload = WorkloadCollector(self._conn, self._config)
+        self._sessions = SessionCollector(self._conn, self._config)
+        self._diagnostics = DiagnosticsCollector(self._conn, self._config)
 
         self._query_analyzer = QueryAnalyzer(
             self._queries, self._config, self._rules, self._history
@@ -157,6 +180,16 @@ class RedshiftWatch:
         self._workload_analyzer = WorkloadAnalyzer(
             self._workload, self._queries, self._cluster, self._config, self._rules
         )
+
+        # Quick-discovery domain namespaces (rw.<domain>.<action>)
+        self.cluster = ClusterNamespace(self)
+        self.queries = QueriesNamespace(self)
+        self.tables = TablesNamespace(self)
+        self.storage = StorageNamespace(self)
+        self.workload = WorkloadNamespace(self)
+        self.sessions = SessionsNamespace(self)
+        self.catalog = CatalogNamespace(self)
+        self.diagnostics = DiagnosticsNamespace(self)
 
     def __enter__(self) -> RedshiftWatch:
         return self
@@ -406,6 +439,48 @@ class RedshiftWatch:
     def analyze_workload(self, *, hours: int = 24) -> WorkloadAnalysisResult:
         return self._workload_analyzer.analyze_workload(hours=hours)
 
+    def get_user_workload_breakdown(
+        self, *, hours: int = 24, limit: int = 50
+    ) -> list[UserWorkloadStat]:
+        return self._sessions.get_user_workload_breakdown(hours=hours, limit=limit)
+
+    # ------------------------------------------------------------------
+    # Sessions, Locks, Alerts, Load Errors & Redshift Catalog Inventory
+    # ------------------------------------------------------------------
+    def get_active_sessions(self, *, limit: int = 100) -> list[SessionRecord]:
+        return self._sessions.get_active_sessions(limit=limit)
+
+    def get_locks(self, *, blocking_only: bool = False, limit: int = 100) -> list[LockRecord]:
+        return self._sessions.get_locks(blocking_only=blocking_only, limit=limit)
+
+    def detect_blocking_chains(self, *, limit: int = 200) -> BlockingAnalysisResult:
+        return self._sessions.detect_blocking_chains(limit=limit)
+
+    def get_alert_events(self, *, hours: int = 24, limit: int = 100) -> list[AlertEventRecord]:
+        return self._diagnostics.get_alert_events(hours=hours, limit=limit)
+
+    def get_load_errors(self, *, hours: int = 24, limit: int = 50) -> list[LoadErrorRecord]:
+        return self._diagnostics.get_load_errors(hours=hours, limit=limit)
+
+    def get_maintenance_plan(
+        self, *, schema: str | None = None, limit: int = 500
+    ) -> MaintenancePlanResult:
+        tables = self._tables.get_table_stats(schema=schema, limit=limit)
+        return self._diagnostics.build_maintenance_plan(tables)
+
+    def list_databases(self, *, limit: int = 100) -> list[DatabaseSummary]:
+        return self._diagnostics.list_databases(limit=limit)
+
+    def list_schemas(
+        self, *, database: str | None = None, limit: int = 200
+    ) -> list[dict[str, Any]]:
+        return self._diagnostics.list_schemas(database=database, limit=limit)
+
+    def get_external_tables(
+        self, *, schema: str | None = None, limit: int = 200
+    ) -> list[ExternalTableInfo]:
+        return self._diagnostics.get_external_tables(schema=schema, limit=limit)
+
     # ------------------------------------------------------------------
     # Module 8, 9, 10: Rules, Anomaly Detection, Historical Comparison
     # ------------------------------------------------------------------
@@ -555,4 +630,15 @@ class RedshiftWatch:
 
 def list_supported_modules() -> Sequence[str]:
     """Return built-in Redwatch observability modules."""
-    return ("cluster", "queries", "tables", "storage", "workload", "intelligence", "history")
+    return (
+        "cluster",
+        "queries",
+        "tables",
+        "storage",
+        "workload",
+        "sessions",
+        "catalog",
+        "diagnostics",
+        "intelligence",
+        "history",
+    )

@@ -295,3 +295,110 @@ class RootCauseHypothesis(BaseModel):
     related_query_ids: list[int] = Field(default_factory=list)
     related_tables: list[str] = Field(default_factory=list)
     recommended_investigation: list[str] = Field(default_factory=list)
+
+
+class SessionRecord(BaseModel):
+    """Active or recent Redshift session metadata."""
+
+    session_id: int | None = None
+    process_id: int | None = None
+    user_id: int | None = None
+    user_name: str = ""
+    database_name: str = ""
+    status: str = ""
+    start_time: datetime | None = None
+    remotehost: str | None = None
+    source: str = "sys_session_history"
+
+
+class LockRecord(BaseModel):
+    """Transaction lock or lock-wait entry from SVV_TRANSACTIONS / STV_LOCKS."""
+
+    pid: int
+    transaction_id: int | None = None
+    relation_id: int | None = None
+    schema_name: str = ""
+    table_name: str = ""
+    lock_mode: str = ""
+    granted: bool = True
+    lock_status: str = ""
+    user_name: str = ""
+    session_id: int | None = None
+    blocking_pid: int | None = None
+
+
+class BlockingChain(BaseModel):
+    """Waiter -> blocker relationship between two active Redshift sessions."""
+
+    waiter_pid: int
+    blocker_pid: int
+    waiter_user: str = ""
+    blocker_user: str = ""
+    table_name: str = ""
+    lock_mode: str = ""
+    summary: str
+
+
+class AlertEventRecord(BaseModel):
+    """Query planner / execution alert from STL_ALERT_EVENT_LOG."""
+
+    query_id: int
+    event: str
+    solution: str = ""
+    event_time: datetime | None = None
+    slice_count: int = 1
+
+
+class LoadErrorRecord(BaseModel):
+    """COPY / ingestion error from STL_LOAD_ERRORS or SYS_LOAD_ERROR_DETAIL."""
+
+    query_id: int
+    table_name: str = ""
+    filename: str = ""
+    line_number: int | None = None
+    colname: str = ""
+    err_code: int | None = None
+    err_reason: str = ""
+    starttime: datetime | None = None
+
+
+class MaintenanceAction(BaseModel):
+    """Read-only maintenance recommendation (never executed automatically)."""
+
+    schema_name: str
+    table_name: str
+    action_type: str
+    priority: str
+    reason: str
+    suggested_sql: str
+
+
+class DatabaseSummary(BaseModel):
+    """Database and schema inventory item."""
+
+    database_name: str
+    database_owner: str = ""
+    database_type: str = ""
+
+
+class ExternalTableInfo(BaseModel):
+    """Redshift Spectrum / external table descriptor from SVV_EXTERNAL_TABLES."""
+
+    schema_name: str
+    table_name: str
+    location: str = ""
+    input_format: str = ""
+    serialization_lib: str = ""
+
+
+class UserWorkloadStat(BaseModel):
+    """Per-user and database query resource consumption rollup."""
+
+    user_id: int | None = None
+    database_name: str = ""
+    query_count: int = 0
+    failed_count: int = 0
+    avg_execution_seconds: float = 0.0
+    max_execution_seconds: float = 0.0
+    total_scanned_mb: float = 0.0
+    total_spill_mb: float = 0.0
