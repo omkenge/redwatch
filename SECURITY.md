@@ -1,23 +1,12 @@
 # Security Policy
 
-## Supported Versions
-
-| Version | Supported |
-|---|---|
-| 1.0.x | Yes |
-
 ## Reporting a Vulnerability
 
 Please **do not** open a public GitHub issue for security vulnerabilities.
-Report security issues privately via GitHub Security Advisories or contact the maintainers directly with:
+Report security issues privately via GitHub Security Advisories with affected component, steps to reproduce, and potential impact.
 
-- Affected component or template
-- Steps to reproduce
-- Potential impact and suggested remediation
+## Security Guarantees in RedWatch
 
-## Security Design Principles in RedWatch
-
-- **Read-only monitoring**: Destructive SQL keywords are rejected before execution.
-- **No stored secrets**: Passwords and AWS access keys are rejected by the YAML loader; use IAM temporary credentials or AWS Secrets Manager ARNs.
-- **Query redaction**: String literals and `CREDENTIALS` clauses are redacted in logs and metadata.
-- **Private infrastructure**: S3 buckets enforce `PublicAccessBlock`, SSE-S3/KMS encryption, and TLS-only bucket policies.
+- **Read-only SQL enforcement**: `redwatch.sql_guard.validate_read_only_sql` enforces single `SELECT` or `WITH` statements and blocks writes, DDL, `COPY`, `UNLOAD`, `CALL`, `SELECT ... INTO`, and multi-statement queries.
+- **No stored passwords**: `RedshiftTarget` uses AWS IAM temporary credentials or an AWS Secrets Manager ARN.
+- **Secret & literal redaction**: `redwatch.redaction` scrubs AWS access keys, connection URIs, bearer tokens, `CREDENTIALS` clauses, and SQL string literals (including `''` escaped quotes and dollar-quoted strings).

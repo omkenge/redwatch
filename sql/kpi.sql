@@ -1,6 +1,6 @@
--- RedWatch Redshift KPI Collector SQL
+-- RedWatch Redshift KPI Query
 -- Read-only query computing VP, Data Engineering, DBA, and FinOps KPIs
--- across unified SYS_QUERY_HISTORY and SYS_QUERY_DETAIL (Provisioned & Serverless).
+-- across SYS_QUERY_HISTORY and SYS_QUERY_DETAIL (Provisioned & Serverless).
 WITH query_detail_agg AS (
     SELECT
         query_id,
