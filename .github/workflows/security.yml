@@ -1,0 +1,31 @@
+name: Security & Dependency Audit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  dependency-audit-and-sast:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install package and security scanners
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e . pip-audit bandit
+      - name: Audit runtime dependencies (pip-audit)
+        run: pip-audit --strict
+      - name: Static security scan (Bandit)
+        run: bandit -r src -s B101,B608

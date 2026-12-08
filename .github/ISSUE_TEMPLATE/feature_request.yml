@@ -1,0 +1,27 @@
+name: Feature Request
+description: Propose a new Amazon Redshift collector, intelligence rule, or SDK feature
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Redwatch focuses exclusively on read-only **Amazon Redshift** observability via Python SDK functions.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: What Redshift operational or performance question does this help answer?
+    validations:
+      required: true
+  - type: textarea
+    id: views
+    attributes:
+      label: Redshift System Views / CloudWatch APIs Involved
+      description: Which SVV_ / SYS_ / STL_ / CloudWatch metrics support this feature on Provisioned or Serverless?
+  - type: textarea
+    id: api_example
+    attributes:
+      label: Proposed Python SDK API
+      render: python
+      placeholder: "rw.diagnostics.my_feature(...)"

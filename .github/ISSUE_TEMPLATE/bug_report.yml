@@ -1,0 +1,49 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in Redwatch
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve Redwatch! **Please redact any credentials, hostnames, ARNs, or sensitive SQL data before submitting.**
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and expected behavior.
+    validations:
+      required: true
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Redshift Deployment Type
+      options:
+        - Provisioned Cluster
+        - Redshift Serverless
+        - Local / Mocked Unit Test
+    validations:
+      required: true
+  - type: dropdown
+    id: transport
+    attributes:
+      label: Connection Transport
+      options:
+        - Redshift Data API (IAM / Secrets Manager)
+        - Direct psycopg (host/port)
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Redwatch & Python Versions
+      placeholder: "Redwatch 1.0.0, Python 3.12"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal Reproduction & Traceback (Redacted)
+      render: python
+    validations:
+      required: true

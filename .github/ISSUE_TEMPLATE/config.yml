@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability Report
+    url: https://github.com/omkenge/redwatch/security/advisories/new
+    about: Please report security issues privately through GitHub Security Advisories.
+  - name: API Reference & Documentation
+    url: https://github.com/omkenge/redwatch/blob/main/docs/api-reference.md
+    about: Check SDK methods, system views, and IAM permissions before opening an issue.
