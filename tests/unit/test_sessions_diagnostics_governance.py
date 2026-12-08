@@ -5,11 +5,6 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from tests.unit.test_collectors_and_analysis import (
-    _FakeCloudWatch,
-    _FakeRedshiftApi,
-    _RoutingDataClient,
-)
 
 from redwatch import (
     DeploymentType,
@@ -29,6 +24,11 @@ from redwatch.sql import (
     build_locks_sql,
     build_user_workload_sql,
     validate_read_only_sql,
+)
+from tests.unit.test_collectors_and_analysis import (
+    _FakeCloudWatch,
+    _FakeRedshiftApi,
+    _RoutingDataClient,
 )
 
 

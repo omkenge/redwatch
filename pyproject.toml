@@ -55,6 +55,7 @@ where = ["src"]
 redwatch = ["py.typed"]
 
 [tool.pytest.ini_options]
+pythonpath = ["."]
 testpaths = ["tests/unit"]
 addopts = "-ra --strict-markers --cov=redwatch --cov-report=term-missing --cov-fail-under=80"
 markers = [

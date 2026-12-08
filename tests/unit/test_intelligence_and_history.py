@@ -11,7 +11,6 @@ from typing import Any
 
 import pyarrow.parquet as pq
 import pytest
-from tests.unit.test_collectors_and_analysis import _build_mock_watch
 
 from redwatch import (
     Finding,
@@ -24,6 +23,7 @@ from redwatch import (
     export_json,
     export_parquet,
 )
+from tests.unit.test_collectors_and_analysis import _build_mock_watch
 
 
 @dataclass
