@@ -6,8 +6,18 @@ Does NOT bundle conflicting Spark/Hadoop/Iceberg JARs; uses Glue's native Iceber
 
 from __future__ import annotations
 
+import re
 import sys
 from typing import Any
+
+_SQL_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_S3_URI_RE = re.compile(r"^s3://[^\s'\"]+$")
+
+
+def _validate_identifier(value: str, field_name: str) -> str:
+    if not _SQL_IDENT_RE.match(value):
+        raise ValueError(f"Invalid SQL identifier for {field_name}: {value!r}")
+    return value
 
 
 def build_iceberg_spark_session(
@@ -17,6 +27,10 @@ def build_iceberg_spark_session(
     warehouse_path: str,
 ) -> Any:
     """Create a SparkSession configured for AWS Glue Data Catalog + Apache Iceberg."""
+    safe_catalog = _validate_identifier(catalog_name, "catalog_name")
+    if not _S3_URI_RE.match(warehouse_path):
+        raise ValueError(f"Invalid warehouse S3 URI: {warehouse_path!r}")
+
     from pyspark.sql import SparkSession
 
     return (
@@ -25,14 +39,14 @@ def build_iceberg_spark_session(
             "spark.sql.extensions",
             "org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions",
         )
-        .config(f"spark.sql.catalog.{catalog_name}", "org.apache.iceberg.spark.SparkCatalog")
-        .config(f"spark.sql.catalog.{catalog_name}.warehouse", warehouse_path)
+        .config(f"spark.sql.catalog.{safe_catalog}", "org.apache.iceberg.spark.SparkCatalog")
+        .config(f"spark.sql.catalog.{safe_catalog}.warehouse", warehouse_path)
         .config(
-            f"spark.sql.catalog.{catalog_name}.catalog-impl",
+            f"spark.sql.catalog.{safe_catalog}.catalog-impl",
             "org.apache.iceberg.aws.glue.GlueCatalog",
         )
         .config(
-            f"spark.sql.catalog.{catalog_name}.io-impl",
+            f"spark.sql.catalog.{safe_catalog}.io-impl",
             "org.apache.iceberg.aws.s3.S3FileIO",
         )
         .getOrCreate()
@@ -47,9 +61,12 @@ def run_iceberg_lifecycle_demo(
     table_name: str,
 ) -> dict[str, Any]:
     """Execute Iceberg create, write, schema evolution, snapshot inspection, and maintenance."""
-    fq_table = f"{catalog_name}.{database_name}.{table_name}"
+    safe_catalog = _validate_identifier(catalog_name, "catalog_name")
+    safe_db = _validate_identifier(database_name, "database_name")
+    safe_table = _validate_identifier(table_name, "table_name")
+    fq_table = f"{safe_catalog}.{safe_db}.{safe_table}"
 
-    spark.sql(f"CREATE NAMESPACE IF NOT EXISTS {catalog_name}.{database_name}")
+    spark.sql(f"CREATE NAMESPACE IF NOT EXISTS {safe_catalog}.{safe_db}")
     spark.sql(
         f"""
         CREATE TABLE IF NOT EXISTS {fq_table} (
@@ -102,7 +119,7 @@ def run_iceberg_lifecycle_demo(
 
     # Table maintenance example (compact small files if needed)
     spark.sql(
-        f"CALL {catalog_name}.system.rewrite_data_files(table => '{database_name}.{table_name}')"
+        f"CALL {safe_catalog}.system.rewrite_data_files(table => '{safe_db}.{safe_table}')"
     )
 
     return {

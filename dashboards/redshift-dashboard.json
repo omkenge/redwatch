@@ -7,7 +7,7 @@
       "width": 24,
       "height": 3,
       "properties": {
-        "markdown": "# RedWatch-Redshift-360 \u2014 `analytics-cluster` (provisioned)\n**Environment:** `production` | **Database:** `dev` | **Region:** `ap-south-1` | **Namespace:** `RedWatch/Redshift`"
+        "markdown": "# RedWatch-Redshift-360 \u2014 `analytics-cluster` (provisioned)\n**Environment:** `production` | **Database:** `dev` | **Region:** `ap-south-1` | **Namespace:** `RedWatch/Redshift` | **Log Group:** `/redwatch/redshift/details`"
       }
     },
     {
@@ -42,7 +42,12 @@
         "region": "ap-south-1",
         "stat": "Average",
         "period": 300,
-        "title": "2. CPU Utilization (%)"
+        "title": "2. CPU Utilization (%)",
+        "yAxis": {
+          "left": {
+            "label": "Percent"
+          }
+        }
       }
     },
     {
@@ -70,6 +75,42 @@
             "dev",
             "Collector",
             "cluster_health"
+          ],
+          [
+            "RedWatch/Redshift",
+            "database_connections",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "cluster_health"
+          ],
+          [
+            "RedWatch/Redshift",
+            "active_sessions",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "cluster_health"
+          ],
+          [
+            "RedWatch/Redshift",
+            "cluster_health_status",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "cluster_health"
           ]
         ],
         "view": "timeSeries",
@@ -77,7 +118,7 @@
         "region": "ap-south-1",
         "stat": "Average",
         "period": 300,
-        "title": "2. Cluster Storage & Connections"
+        "title": "3. Storage, Connections & Active Sessions"
       }
     },
     {
@@ -100,7 +141,12 @@
         "region": "ap-south-1",
         "stat": "Average",
         "period": 3600,
-        "title": "3. Schema Storage Analytics (GB)"
+        "title": "4. Schema Storage Analytics (GB)",
+        "yAxis": {
+          "left": {
+            "label": "GB"
+          }
+        }
       }
     },
     {
@@ -113,228 +159,14 @@
         "query": "SOURCE '/redwatch/redshift/details' | fields @timestamp, metadata.schema as schema, metadata.table as table_name, metric_value as size_gb, metadata.row_count as rows | filter metric_name = \"table_storage_gb\" | sort metric_value desc | limit 25",
         "region": "ap-south-1",
         "stacked": false,
-        "title": "4. Largest Tables (Top Storage GB)",
+        "title": "5. Largest Tables (Top Storage GB)",
         "view": "table"
       }
     },
     {
-      "type": "log",
+      "type": "metric",
       "x": 0,
       "y": 15,
-      "width": 24,
-      "height": 7,
-      "properties": {
-        "query": "SOURCE '/redwatch/redshift/details' | fields @timestamp, metadata.query_id as query_id, metadata.user_id as user_id, metadata.query_type as query_type, metadata.status as status, metric_value as execution_seconds, metadata.queue_seconds as queue_seconds, metadata.returned_rows as returned_rows, metadata.query_text as query_text | filter metric_name = \"query_duration_seconds\" | sort metric_value desc | limit 30",
-        "region": "ap-south-1",
-        "stacked": false,
-        "title": "5. Top 30 Slowest Queries (Logs Insights)",
-        "view": "table"
-      }
-    },
-    {
-      "type": "metric",
-      "x": 0,
-      "y": 22,
-      "width": 12,
-      "height": 6,
-      "properties": {
-        "metrics": [
-          [
-            "RedWatch/Redshift",
-            "total_scan_mb",
-            "ClusterId",
-            "analytics-cluster",
-            "Environment",
-            "production",
-            "Database",
-            "dev",
-            "Collector",
-            "query_resource"
-          ],
-          [
-            "RedWatch/Redshift",
-            "query_scan_mb_p95",
-            "ClusterId",
-            "analytics-cluster",
-            "Environment",
-            "production",
-            "Database",
-            "dev",
-            "Collector",
-            "query_resource"
-          ]
-        ],
-        "view": "timeSeries",
-        "stacked": false,
-        "region": "ap-south-1",
-        "stat": "Average",
-        "period": 300,
-        "title": "6. Query Resource Consumption (Scan MB)"
-      }
-    },
-    {
-      "type": "metric",
-      "x": 12,
-      "y": 22,
-      "width": 12,
-      "height": 6,
-      "properties": {
-        "metrics": [
-          [
-            "RedWatch/Redshift",
-            "total_disk_spill_mb",
-            "ClusterId",
-            "analytics-cluster",
-            "Environment",
-            "production",
-            "Database",
-            "dev",
-            "Collector",
-            "query_resource"
-          ],
-          [
-            "RedWatch/Redshift",
-            "disk_spill_queries_count",
-            "ClusterId",
-            "analytics-cluster",
-            "Environment",
-            "production",
-            "Database",
-            "dev",
-            "Collector",
-            "query_resource"
-          ]
-        ],
-        "view": "timeSeries",
-        "stacked": false,
-        "region": "ap-south-1",
-        "stat": "Average",
-        "period": 300,
-        "title": "7. Disk Spill Analysis (MB & Spilling Query Count)"
-      }
-    },
-    {
-      "type": "metric",
-      "x": 0,
-      "y": 28,
-      "width": 12,
-      "height": 6,
-      "properties": {
-        "metrics": [
-          [
-            "RedWatch/Redshift",
-            "active_queries_count",
-            "ClusterId",
-            "analytics-cluster",
-            "Environment",
-            "production",
-            "Database",
-            "dev",
-            "Collector",
-            "workload"
-          ],
-          [
-            "RedWatch/Redshift",
-            "queued_queries_count",
-            "ClusterId",
-            "analytics-cluster",
-            "Environment",
-            "production",
-            "Database",
-            "dev",
-            "Collector",
-            "workload"
-          ],
-          [
-            "RedWatch/Redshift",
-            "completed_queries_count",
-            "ClusterId",
-            "analytics-cluster",
-            "Environment",
-            "production",
-            "Database",
-            "dev",
-            "Collector",
-            "workload"
-          ],
-          [
-            "RedWatch/Redshift",
-            "query_throughput_per_min",
-            "ClusterId",
-            "analytics-cluster",
-            "Environment",
-            "production",
-            "Database",
-            "dev",
-            "Collector",
-            "workload"
-          ]
-        ],
-        "view": "timeSeries",
-        "stacked": false,
-        "region": "ap-south-1",
-        "stat": "Average",
-        "period": 300,
-        "title": "8. Workload and Concurrency"
-      }
-    },
-    {
-      "type": "metric",
-      "x": 12,
-      "y": 28,
-      "width": 12,
-      "height": 6,
-      "properties": {
-        "metrics": [
-          [
-            "RedWatch/Redshift",
-            "failed_queries_count",
-            "ClusterId",
-            "analytics-cluster",
-            "Environment",
-            "production",
-            "Database",
-            "dev",
-            "Collector",
-            "workload"
-          ],
-          [
-            "RedWatch/Redshift",
-            "cancelled_queries_count",
-            "ClusterId",
-            "analytics-cluster",
-            "Environment",
-            "production",
-            "Database",
-            "dev",
-            "Collector",
-            "workload"
-          ],
-          [
-            "RedWatch/Redshift",
-            "query_failure_rate_pct",
-            "ClusterId",
-            "analytics-cluster",
-            "Environment",
-            "production",
-            "Database",
-            "dev",
-            "Collector",
-            "workload"
-          ]
-        ],
-        "view": "timeSeries",
-        "stacked": false,
-        "region": "ap-south-1",
-        "stat": "Average",
-        "period": 300,
-        "title": "9. Failed & Cancelled Queries"
-      }
-    },
-    {
-      "type": "metric",
-      "x": 0,
-      "y": 34,
       "width": 12,
       "height": 6,
       "properties": {
@@ -362,6 +194,18 @@
             "dev",
             "Collector",
             "storage"
+          ],
+          [
+            "RedWatch/Redshift",
+            "table_count",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "storage"
           ]
         ],
         "view": "timeSeries",
@@ -369,13 +213,13 @@
         "region": "ap-south-1",
         "stat": "Average",
         "period": 3600,
-        "title": "10. Storage Growth & Total Capacity"
+        "title": "6. Storage Growth & Total Capacity"
       }
     },
     {
       "type": "metric",
       "x": 12,
-      "y": 34,
+      "y": 15,
       "width": 12,
       "height": 6,
       "properties": {
@@ -434,13 +278,443 @@
         "region": "ap-south-1",
         "stat": "Average",
         "period": 3600,
-        "title": "11. Table Health (Vacuum / Analyze / Skew)"
+        "title": "7. Table Health (Vacuum / Analyze / Skew)"
+      }
+    },
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 21,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "metrics": [
+          [
+            "RedWatch/Redshift",
+            "query_duration_seconds_avg",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "query_performance"
+          ],
+          [
+            "RedWatch/Redshift",
+            "query_duration_seconds_p50",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "query_performance"
+          ],
+          [
+            "RedWatch/Redshift",
+            "query_duration_seconds_p95",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "query_performance"
+          ],
+          [
+            "RedWatch/Redshift",
+            "query_duration_seconds_max",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "query_performance"
+          ]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "region": "ap-south-1",
+        "stat": "Average",
+        "period": 900,
+        "title": "8. Query Duration Percentiles (Avg / P50 / P95 / Max)",
+        "yAxis": {
+          "left": {
+            "label": "Seconds"
+          }
+        }
+      }
+    },
+    {
+      "type": "metric",
+      "x": 12,
+      "y": 21,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "metrics": [
+          [
+            "RedWatch/Redshift",
+            "query_queue_seconds_avg",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "query_performance"
+          ],
+          [
+            "RedWatch/Redshift",
+            "query_queue_seconds_p95",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "query_performance"
+          ],
+          [
+            "RedWatch/Redshift",
+            "query_queue_seconds_max",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "query_performance"
+          ],
+          [
+            "RedWatch/Redshift",
+            "slow_queries_analyzed",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "query_performance"
+          ]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "region": "ap-south-1",
+        "stat": "Average",
+        "period": 900,
+        "title": "9. Query Queue Wait & Analyzed Count"
+      }
+    },
+    {
+      "type": "log",
+      "x": 0,
+      "y": 27,
+      "width": 24,
+      "height": 7,
+      "properties": {
+        "query": "SOURCE '/redwatch/redshift/details' | fields @timestamp, metadata.query_id as query_id, metadata.user_id as user_id, metadata.query_type as query_type, metadata.status as status, metric_value as execution_seconds, metadata.queue_seconds as queue_seconds, metadata.returned_rows as returned_rows, metadata.query_text as query_text | filter metric_name = \"query_duration_seconds\" | sort metric_value desc | limit 30",
+        "region": "ap-south-1",
+        "stacked": false,
+        "title": "10. Top 30 Slowest Queries (Logs Insights)",
+        "view": "table"
+      }
+    },
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 34,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "metrics": [
+          [
+            "RedWatch/Redshift",
+            "total_scan_mb",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "query_resource"
+          ],
+          [
+            "RedWatch/Redshift",
+            "query_scan_mb_p95",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "query_resource"
+          ],
+          [
+            "RedWatch/Redshift",
+            "query_scan_mb_max",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "query_resource"
+          ]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "region": "ap-south-1",
+        "stat": "Average",
+        "period": 300,
+        "title": "11. Query Resource Consumption (Scan MB)",
+        "yAxis": {
+          "left": {
+            "label": "MB"
+          }
+        }
+      }
+    },
+    {
+      "type": "metric",
+      "x": 12,
+      "y": 34,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "metrics": [
+          [
+            "RedWatch/Redshift",
+            "total_disk_spill_mb",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "query_resource"
+          ],
+          [
+            "RedWatch/Redshift",
+            "query_disk_spill_mb_p95",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "query_resource"
+          ],
+          [
+            "RedWatch/Redshift",
+            "disk_spill_queries_count",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "query_resource"
+          ]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "region": "ap-south-1",
+        "stat": "Average",
+        "period": 300,
+        "title": "12. Disk Spill Analysis (MB & Spilling Query Count)"
       }
     },
     {
       "type": "metric",
       "x": 0,
       "y": 40,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "metrics": [
+          [
+            "RedWatch/Redshift",
+            "active_queries_count",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "workload"
+          ],
+          [
+            "RedWatch/Redshift",
+            "queued_queries_count",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "workload"
+          ],
+          [
+            "RedWatch/Redshift",
+            "completed_queries_count",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "workload"
+          ],
+          [
+            "RedWatch/Redshift",
+            "total_queries_count",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "workload"
+          ],
+          [
+            "RedWatch/Redshift",
+            "query_throughput_per_min",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "workload"
+          ],
+          [
+            "RedWatch/Redshift",
+            "avg_queue_seconds",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "workload"
+          ]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "region": "ap-south-1",
+        "stat": "Average",
+        "period": 300,
+        "title": "13. Workload and Concurrency"
+      }
+    },
+    {
+      "type": "metric",
+      "x": 12,
+      "y": 40,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "metrics": [
+          [
+            "RedWatch/Redshift",
+            "failed_queries_count",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "workload"
+          ],
+          [
+            "RedWatch/Redshift",
+            "cancelled_queries_count",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "workload"
+          ],
+          [
+            "RedWatch/Redshift",
+            "query_failure_rate_pct",
+            "ClusterId",
+            "analytics-cluster",
+            "Environment",
+            "production",
+            "Database",
+            "dev",
+            "Collector",
+            "workload"
+          ]
+        ],
+        "view": "timeSeries",
+        "stacked": false,
+        "region": "ap-south-1",
+        "stat": "Average",
+        "period": 300,
+        "title": "14. Failed & Cancelled Queries"
+      }
+    },
+    {
+      "type": "log",
+      "x": 0,
+      "y": 46,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "query": "SOURCE '/redwatch/redshift/details' | fields @timestamp, metadata.schema as schema, metadata.table as table_name, metric_name, metric_value, metadata.diststyle as diststyle, metadata.sortkey1 as sortkey1 | filter metric_name in [\"table_unsorted_pct\", \"table_stats_off_pct\"] | sort metric_value desc | limit 25",
+        "region": "ap-south-1",
+        "stacked": false,
+        "title": "15. Table Maintenance Candidates (Logs Insights)",
+        "view": "table"
+      }
+    },
+    {
+      "type": "log",
+      "x": 12,
+      "y": 46,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "query": "SOURCE '/redwatch/redshift/details' | fields @timestamp, severity, collector, metric_name, actual_value, threshold_value, message | filter event_type = \"threshold_violation\" | sort @timestamp desc | limit 25",
+        "region": "ap-south-1",
+        "stacked": false,
+        "title": "16. Recent Threshold Violations (Logs Insights)",
+        "view": "table"
+      }
+    },
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 52,
       "width": 24,
       "height": 6,
       "properties": {
@@ -523,7 +797,12 @@
         "region": "ap-south-1",
         "stat": "Minimum",
         "period": 300,
-        "title": "12. Monitoring Collector Health (1 = Healthy, 0 = Failed)"
+        "title": "17. Monitoring Collector Health (1 = Healthy, 0 = Failed)",
+        "yAxis": {
+          "left": {
+            "label": "Status"
+          }
+        }
       }
     }
   ]

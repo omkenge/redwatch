@@ -58,6 +58,10 @@ def build_aws_release_zip(dist_dir: Path, version: str, *, include_lambda_deps: 
             ROOT / "dashboards/redshift-dashboard.json",
             "redwatch-aws/dashboards/redshift-dashboard.json",
         ),
+        (
+            ROOT / "dashboards/redshift-serverless-dashboard.json",
+            "redwatch-aws/dashboards/redshift-serverless-dashboard.json",
+        ),
         (ROOT / "redwatch.example.yaml", "redwatch-aws/config/redwatch.example.yaml"),
         (
             ROOT / "infrastructure/policies/deployment-policy.json",

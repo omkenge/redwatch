@@ -44,6 +44,12 @@ Parameters:
     Type: String
   CodeS3Key:
     Type: String
+  LogGroupKmsKeyId:
+    Type: String
+    Default: ""
+
+Conditions:
+  HasLogKmsKey: !Not [!Equals [!Ref LogGroupKmsKeyId, ""]]
 
 Resources:
   CollectorLogGroup:
@@ -51,6 +57,7 @@ Resources:
     Properties:
       LogGroupName: !Sub "/aws/lambda/redwatch-${Environment}-collector"
       RetentionInDays: 30
+      KmsKeyId: !If [HasLogKmsKey, !Ref LogGroupKmsKeyId, !Ref "AWS::NoValue"]
 
   CollectorFunction:
     Type: AWS::Lambda::Function

@@ -8,6 +8,11 @@ resource "aws_iam_role" "lambda_runtime" {
       Effect    = "Allow"
       Principal = { Service = "lambda.amazonaws.com" }
       Action    = "sts:AssumeRole"
+      Condition = {
+        StringEquals = {
+          "aws:SourceAccount" = data.aws_caller_identity.current.account_id
+        }
+      }
     }]
   })
 }
@@ -26,15 +31,23 @@ resource "aws_iam_role_policy" "lambda_runtime" {
           Effect = "Allow"
           Action = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"]
           Resource = [
-            "arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/lambda/redwatch-*:*",
-            "arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:/redwatch/*:*"
+            "arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/lambda/redwatch-${var.environment}-collector:*",
+            "arn:aws:logs:${var.aws_region}:${data.aws_caller_identity.current.account_id}:log-group:/redwatch/${var.environment}/*:*"
           ]
         },
         {
-          Sid    = "RedshiftDataApiReadOnly"
+          Sid    = "RedshiftDataApiExecute"
+          Effect = "Allow"
+          Action = "redshift-data:ExecuteStatement"
+          Resource = [
+            "arn:aws:redshift:${var.aws_region}:${data.aws_caller_identity.current.account_id}:cluster:*",
+            "arn:aws:redshift-serverless:${var.aws_region}:${data.aws_caller_identity.current.account_id}:workgroup/*"
+          ]
+        },
+        {
+          Sid    = "RedshiftDataApiReadResults"
           Effect = "Allow"
           Action = [
-            "redshift-data:ExecuteStatement",
             "redshift-data:DescribeStatement",
             "redshift-data:GetStatementResult",
             "redshift-data:ListStatements"
@@ -45,7 +58,12 @@ resource "aws_iam_role_policy" "lambda_runtime" {
           Sid    = "RedshiftIAMCredentials"
           Effect = "Allow"
           Action = ["redshift:GetClusterCredentials", "redshift-serverless:GetCredentials"]
-          Resource = "*"
+          Resource = [
+            "arn:aws:redshift:${var.aws_region}:${data.aws_caller_identity.current.account_id}:cluster:*",
+            "arn:aws:redshift:${var.aws_region}:${data.aws_caller_identity.current.account_id}:dbname:*/*",
+            "arn:aws:redshift:${var.aws_region}:${data.aws_caller_identity.current.account_id}:dbuser:*/*",
+            "arn:aws:redshift-serverless:${var.aws_region}:${data.aws_caller_identity.current.account_id}:workgroup/*"
+          ]
         },
         {
           Sid    = "ReadCloudWatchAndMetadata"
@@ -94,6 +112,11 @@ resource "aws_iam_role" "scheduler" {
       Effect    = "Allow"
       Principal = { Service = "scheduler.amazonaws.com" }
       Action    = "sts:AssumeRole"
+      Condition = {
+        StringEquals = {
+          "aws:SourceAccount" = data.aws_caller_identity.current.account_id
+        }
+      }
     }]
   })
 }

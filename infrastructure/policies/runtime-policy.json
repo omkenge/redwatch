@@ -2,10 +2,18 @@
   "Version": "2012-10-17",
   "Statement": [
     {
-      "Sid": "RedshiftDataApiReadOnly",
+      "Sid": "RedshiftDataApiExecute",
+      "Effect": "Allow",
+      "Action": "redshift-data:ExecuteStatement",
+      "Resource": [
+        "arn:aws:redshift:*:*:cluster:*",
+        "arn:aws:redshift-serverless:*:*:workgroup/*"
+      ]
+    },
+    {
+      "Sid": "RedshiftDataApiReadResults",
       "Effect": "Allow",
       "Action": [
-        "redshift-data:ExecuteStatement",
         "redshift-data:DescribeStatement",
         "redshift-data:GetStatementResult",
         "redshift-data:ListStatements"
@@ -19,7 +27,12 @@
         "redshift:GetClusterCredentials",
         "redshift-serverless:GetCredentials"
       ],
-      "Resource": "*"
+      "Resource": [
+        "arn:aws:redshift:*:*:cluster:*",
+        "arn:aws:redshift:*:*:dbname:*/*",
+        "arn:aws:redshift:*:*:dbuser:*/*",
+        "arn:aws:redshift-serverless:*:*:workgroup/*"
+      ]
     },
     {
       "Sid": "ReadRedshiftClusterAndCloudWatchMetrics",

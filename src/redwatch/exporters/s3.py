@@ -22,6 +22,7 @@ from redwatch.core.models import (
 )
 from redwatch.utils.errors import ExporterError, ThrottlingError
 from redwatch.utils.logging import get_correlation_id
+from redwatch.utils.redaction import redact_data, redact_secrets
 from redwatch.utils.retry import RetryPolicy, retry_call
 
 
@@ -56,8 +57,12 @@ def records_to_parquet_bytes(records: Sequence[MetricRecord]) -> bytes:
                 "metric_value": float(rec.metric_value),
                 "unit": rec.unit.value,
                 "timestamp": rec.timestamp.astimezone(UTC).isoformat(),
-                "dimensions_json": json.dumps(rec.dimensions, sort_keys=True),
-                "metadata_json": json.dumps(rec.metadata, sort_keys=True, default=str),
+                "dimensions_json": redact_secrets(
+                    json.dumps(redact_data(rec.dimensions), sort_keys=True)
+                ),
+                "metadata_json": redact_secrets(
+                    json.dumps(redact_data(rec.metadata), sort_keys=True, default=str)
+                ),
             }
         )
     table = pa.Table.from_pylist(rows)
@@ -88,6 +93,13 @@ class S3Exporter(BaseExporter):
         self._s3 = s3_client or boto3.client("s3", region_name=region)
         self._retry_policy = retry_policy or RetryPolicy()
 
+    @staticmethod
+    def _sanitize_key_segment(segment: str, *, field_name: str) -> str:
+        cleaned = segment.strip().strip("/")
+        if not cleaned or ".." in cleaned or "/" in cleaned or "\\" in cleaned:
+            raise ExporterError(f"Unsafe S3 key segment for '{field_name}': {segment!r}")
+        return cleaned
+
     def build_object_key(
         self,
         *,
@@ -103,17 +115,20 @@ class S3Exporter(BaseExporter):
         parts: list[str] = []
         prefix = self._config.prefix.strip("/")
         if prefix:
+            if ".." in prefix.split("/") or "\\" in prefix:
+                raise ExporterError(f"Unsafe S3 prefix: {self._config.prefix!r}")
             parts.append(prefix)
+        safe_corr = self._sanitize_key_segment(correlation_id, field_name="correlation_id")
         parts.extend(
             [
-                account_id,
-                region,
-                cluster_id,
+                self._sanitize_key_segment(account_id, field_name="account_id"),
+                self._sanitize_key_segment(region, field_name="region"),
+                self._sanitize_key_segment(cluster_id, field_name="cluster_id"),
                 f"{ts:%Y}",
                 f"{ts:%m}",
                 f"{ts:%d}",
-                collector,
-                f"data_{ts:%H%M%S}_{correlation_id}.parquet",
+                self._sanitize_key_segment(collector, field_name="collector"),
+                f"data_{ts:%H%M%S}_{safe_corr}.parquet",
             ]
         )
         return "/".join(parts)

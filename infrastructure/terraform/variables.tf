@@ -124,3 +124,9 @@ variable "alert_email" {
   description = "Optional email address for SNS alarm notifications."
   default     = ""
 }
+
+variable "log_group_kms_key_id" {
+  type        = string
+  description = "Optional KMS CMK ARN for encrypting CloudWatch Log Groups."
+  default     = ""
+}

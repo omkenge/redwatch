@@ -18,19 +18,47 @@ from redwatch.types import RedshiftDeploymentType
 def test_cloudwatch_dashboard_renders_all_sections_and_disabled_placeholder() -> None:
     cfg = build_default_config(region="ap-south-1", target_id="prod-rs", db_user="monitor")
     body = build_cloudwatch_dashboard(cfg)
-    assert len(body["widgets"]) >= 12
+    assert len(body["widgets"]) >= 16
     rendered = render_cloudwatch_dashboard_json(cfg)
     parsed = json.loads(rendered)
     assert "widgets" in parsed
 
-    # Disable storage and query_performance and verify explicit unavailable text widgets
-    cfg.collectors.storage.enabled = False
-    cfg.collectors.query_performance.enabled = False
+    titles = [w["properties"].get("title", "") for w in body["widgets"]]
+    assert "2. CPU Utilization (%)" in titles
+    assert "3. Storage, Connections & Active Sessions" in titles
+    assert "8. Query Duration Percentiles (Avg / P50 / P95 / Max)" in titles
+    assert "16. Recent Threshold Violations (Logs Insights)" in titles
+    assert "query_duration_seconds_p95" in rendered
+    assert "active_sessions" in rendered
+
+    # Disable all collectors and verify explicit unavailable text widgets
+    for cname in (
+        "cluster_health",
+        "storage",
+        "query_performance",
+        "query_resource",
+        "workload",
+        "table_health",
+    ):
+        getattr(cfg.collectors, cname).enabled = False
     disabled_body = build_cloudwatch_dashboard(cfg)
     text_widgets = [w for w in disabled_body["widgets"] if w["type"] == "text"]
     joined = "\n".join(w["properties"]["markdown"] for w in text_widgets)
     assert "Collector `storage` is disabled" in joined
     assert "Collector `query_performance` is disabled" in joined
+    assert "Collector `cluster_health` is disabled" in joined
+    assert "Collector `workload` is disabled" in joined
+    assert "Collector `table_health` is disabled" in joined
+
+
+def test_static_cloudwatch_dashboard_files_are_valid_json() -> None:
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    for filename in ("redshift-dashboard.json", "redshift-serverless-dashboard.json"):
+        data = json.loads((root / "dashboards" / filename).read_text(encoding="utf-8"))
+        assert "widgets" in data
+        assert len(data["widgets"]) >= 16
 
 
 def test_serverless_dashboard_and_grafana_dashboard() -> None:
@@ -40,10 +68,10 @@ def test_serverless_dashboard_and_grafana_dashboard() -> None:
         target_id="analytics-wg",
     )
     cw_body = build_cloudwatch_dashboard(cfg)
-    assert any(
-        "ComputeCapacity" in json.dumps(w)
-        for w in cw_body["widgets"]
-    )
+    dumped = json.dumps(cw_body)
+    assert "ComputeCapacity" in dumped
+    assert "serverless_queries_running" in dumped
+    assert "serverless_queries_queued" in dumped
     gf_body = build_grafana_dashboard(cfg)
     assert gf_body["uid"] == "redwatch-redshift-360"
     assert len(gf_body["panels"]) == 9

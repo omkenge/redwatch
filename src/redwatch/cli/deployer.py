@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 import sys
@@ -106,6 +107,27 @@ def ensure_artifact_bucket(session: boto3.Session, bucket_name: str, region: str
                 "Rules": [{"ApplyServerSideEncryptionByDefault": {"SSEAlgorithm": "AES256"}}]
             },
         )
+        s3.put_bucket_policy(
+            Bucket=bucket_name,
+            Policy=json.dumps(
+                {
+                    "Version": "2012-10-17",
+                    "Statement": [
+                        {
+                            "Sid": "EnforceTLSOnly",
+                            "Effect": "Deny",
+                            "Principal": "*",
+                            "Action": "s3:*",
+                            "Resource": [
+                                f"arn:aws:s3:::{bucket_name}",
+                                f"arn:aws:s3:::{bucket_name}/*",
+                            ],
+                            "Condition": {"Bool": {"aws:SecureTransport": "false"}},
+                        }
+                    ],
+                }
+            ),
+        )
     except (ClientError, BotoCoreError) as exc:
         raise DeploymentError(f"Failed creating artifact bucket '{bucket_name}': {exc}") from exc
     return bucket_name
@@ -123,16 +145,17 @@ def upload_deployment_assets(
     s3 = session.client("s3", region_name=region)
     cfn_dir = resolve_project_asset_dir("infrastructure/cloudformation")
     clean_prefix = prefix.strip("/")
+    sse_args = {"ServerSideEncryption": "AES256"}
     uploaded: dict[str, str] = {}
 
     for yaml_file in sorted(cfn_dir.rglob("*.yaml")):
         rel = yaml_file.relative_to(cfn_dir).as_posix()
         key = f"{clean_prefix}/cloudformation/{rel}"
-        s3.upload_file(str(yaml_file), bucket_name, key)
+        s3.upload_file(str(yaml_file), bucket_name, key, ExtraArgs=sse_args)
         uploaded[rel] = f"s3://{bucket_name}/{key}"
 
     lambda_key = f"{clean_prefix}/lambda/collector.zip"
-    s3.upload_file(str(lambda_zip), bucket_name, lambda_key)
+    s3.upload_file(str(lambda_zip), bucket_name, lambda_key, ExtraArgs=sse_args)
     uploaded["lambda/collector.zip"] = f"s3://{bucket_name}/{lambda_key}"
     return uploaded
 

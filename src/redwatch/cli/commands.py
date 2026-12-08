@@ -10,6 +10,7 @@ from typing import Annotated, Any
 
 import boto3
 import typer
+from botocore.exceptions import BotoCoreError, ClientError
 from rich.console import Console
 from rich.table import Table
 
@@ -420,10 +421,20 @@ def dashboard(
 
     dash_name = f"{cfg.dashboard.name}-{cfg.project.environment}"
     if publish:
-        sess = create_boto_session(cfg)
-        cw = sess.client("cloudwatch", region_name=cfg.aws.region)
-        cw.put_dashboard(DashboardName=dash_name, DashboardBody=cw_body)
-        console.print(f"[green]Published CloudWatch dashboard:[/green] {dash_name}")
+        if not cfg.dashboard.enabled:
+            console.print(
+                "[yellow]Dashboard publishing is disabled in config "
+                "(dashboard.enabled=false).[/yellow]"
+            )
+            raise typer.Exit(code=1)
+        try:
+            sess = create_boto_session(cfg)
+            cw = sess.client("cloudwatch", region_name=cfg.aws.region)
+            cw.put_dashboard(DashboardName=dash_name, DashboardBody=cw_body)
+            console.print(f"[green]Published CloudWatch dashboard:[/green] {dash_name}")
+        except (ClientError, BotoCoreError) as exc:
+            console.print(f"[red]CloudWatch dashboard publish error:[/red] {exc}")
+            raise typer.Exit(code=1) from exc
 
     console.print(f"[bold]Dashboard URL:[/bold] {build_dashboard_url(cfg.aws.region, dash_name)}")
 
