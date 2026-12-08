@@ -1,120 +1,191 @@
-# RedWatch — Amazon Redshift Observability Platform
+# RedWatch — Simple Python Library for Redshift KPIs & Metadata
 
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/Python-3.12+-blue.svg)](pyproject.toml)
+`redwatch` is a lightweight Python library for extracting **Amazon Redshift KPIs and cluster metadata** (Provisioned and Serverless) using only the **AWS Redshift Data API**.
 
-**RedWatch** is an open-source, cloud-native monitoring, observability, and performance analytics platform for **Amazon Redshift** (both **Provisioned** clusters and **Serverless** workgroups).
-
-Organizations can deploy RedWatch into their own AWS accounts via **CLI**, **AWS CloudFormation**, **S3 release bundle**, **Terraform**, or **Docker**, with every deployment mode powered by **one shared monitoring engine**.
+No Lambda, no CloudFormation, no Terraform, no Docker, no VPC peering, and no ODBC/JDBC drivers required.
 
 ---
 
-## Architecture
+## Why Use RedWatch?
 
-```mermaid
-flowchart LR
-    CLI["CLI / Docker / EventBridge Lambda"] --> Engine["Shared MonitoringEngine"]
-    Engine --> Collectors["6 Collector Plugins<br/>(Storage, QueryPerf, QueryResource, ClusterHealth, Workload, TableHealth)"]
-    Collectors --> Connector["Redshift Data API + CloudWatch Reader"]
-    Engine --> Processor["Processing Engine<br/>(Normalize, Percentiles, Growth, Thresholds)"]
-    Processor --> CW["CloudWatch Metrics + Logs Insights<br/>(RedWatch-Redshift-360 Dashboard)"]
-    Processor --> S3["S3 Partitioned Parquet<br/>(Optional Historical Analytics)"]
-    Processor --> Prom["Prometheus Endpoint<br/>(Optional Self-Hosted / Grafana)"]
+- **Minimum Cloud Services**: Uses **only** your existing Amazon Redshift cluster/workgroup + AWS **Redshift Data API** (`boto3`). Zero extra infrastructure to deploy or pay for.
+- **One Simple Python API**: Import `RedWatchClient` and call only the KPI or metadata method you need (`get_kpi`, `get_kpis`, `run_custom_kpi`, `get_storage_metadata`, `get_slow_queries`, `get_table_health`, `get_workload_summary`).
+- **Useful Out-of-the-Box KPIs**: 15 ready-to-use KPIs for **VPs / Leadership**, **Data Engineers**, **DBAs**, and **FinOps**—plus the ability for any developer to pass custom read-only SQL KPIs.
+- **Safe by Default**: Strictly read-only (`SELECT` / `WITH` only; writes, DDL, `COPY`, `UNLOAD`, `CALL`, and multi-statement queries are blocked) and automatically redacts string literals and credentials from SQL text and errors.
+
+---
+
+## Minimum AWS Setup (Where to Start)
+
+You only need **two tiny things** in AWS—no extra cloud services:
+
+### 1. Create a Read-Only Monitoring User in Redshift
+Run this once as a Redshift admin:
+
+```sql
+CREATE USER redwatch_monitor PASSWORD DISABLE;
+GRANT ROLE sys:monitor TO redwatch_monitor;
+GRANT SELECT ON svv_table_info TO redwatch_monitor;
 ```
 
-See [docs/architecture.md](docs/architecture.md) and ADRs in `docs/adr/` for full design details.
+### 2. Minimal IAM Policy for Your Developer Role / User
+Attach this least-privilege policy to the IAM user/role running your Python code:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": "redshift-data:ExecuteStatement",
+      "Resource": [
+        "arn:aws:redshift:*:*:cluster:*",
+        "arn:aws:redshift-serverless:*:*:workgroup/*"
+      ]
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "redshift-data:DescribeStatement",
+        "redshift-data:GetStatementResult"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "redshift:GetClusterCredentials",
+        "redshift-serverless:GetCredentials"
+      ],
+      "Resource": [
+        "arn:aws:redshift:*:*:cluster:*",
+        "arn:aws:redshift:*:*:dbname:*/*",
+        "arn:aws:redshift:*:*:dbuser:*/*",
+        "arn:aws:redshift-serverless:*:*:workgroup/*"
+      ]
+    }
+  ]
+}
+```
+
+> Using AWS Secrets Manager instead of IAM DB auth? Swap `GetClusterCredentials`/`GetCredentials` for `secretsmanager:GetSecretValue` on your secret ARN and pass `secret_arn="..."`.
 
 ---
 
-## Key Features
+## How to Start (3 Steps)
 
-- **Unified Redshift Support**: Works with both **Redshift Provisioned** and **Redshift Serverless** via the AWS Redshift Data API (`SYS_QUERY_HISTORY`, `SYS_QUERY_DETAIL`, `SYS_SESSION_HISTORY`, `SVV_TABLE_INFO`) plus AWS-vended CloudWatch metrics.
-- **6 Modular Collector Plugins**:
-  - `storage`: Total, database, schema, and top-N table storage, row counts, and storage growth.
-  - `query_performance`: Top 30 slowest queries, execution/queue durations, returned rows/bytes, redacted SQL text.
-  - `query_resource`: Scan volume, local/remote disk spill MB, read/write blocks.
-  - `cluster_health`: CPU / Serverless RPU utilization, storage %, DB connections, active sessions.
-  - `workload`: Active, queued, completed, failed, cancelled queries, throughput, failure rate.
-  - `table_health`: Unsorted %, stale statistics (`stats_off`), row skew, vacuum/analyze candidates.
-- **Cost-Conscious Cardinality Controls**: Low-cardinality aggregates (`avg`, `p50`, `p95`, `max`) go to CloudWatch Metrics; high-cardinality per-query and per-table records go to CloudWatch Logs Insights and optional S3 Parquet.
-- **RedWatch-Redshift-360 Dashboard & Alarms**: 12-section CloudWatch dashboard (with explicit unavailable notices when a collector is disabled), optional Grafana JSON, and configurable CloudWatch Alarms + SNS alerts.
-- **Secure by Default**: Read-only SQL guardrails, query-text & credential redaction, least-privilege IAM policies, encrypted S3 buckets with public access blocked, and zero hardcoded credentials.
-- **Optional AWS Glue & Apache Iceberg Integration**: Independently packaged starter bundle (`redwatch-glue-iceberg-<version>.zip`) demonstrating Glue 4.0 native Iceberg tables (`--datalake-formats iceberg`).
+### Step 1: Install
+```bash
+pip install -e .
+```
+Only two runtime dependencies: `boto3` and `pydantic`.
+
+### Step 2: Connect
+```python
+from redwatch import RedWatchClient
+
+# Provisioned Redshift cluster (IAM auth)
+rw = RedWatchClient.provisioned(
+    cluster_identifier="analytics-cluster",
+    database="dev",
+    db_user="redwatch_monitor",
+    region="ap-south-1",
+)
+
+# Or Redshift Serverless workgroup
+# rw = RedWatchClient.serverless(
+#     workgroup_name="analytics-wg",
+#     database="dev",
+#     region="ap-south-1",
+# )
+
+# Verify connectivity (runs SELECT 1)
+assert rw.ping()
+```
+
+### Step 3: Call Any KPI or Metadata API You Want
+
+```python
+# 1. Fetch a single KPI
+sla = rw.get_kpi("query_sla_compliance_pct", sla_seconds=30.0)
+print(f"{sla.name}: {sla.value}{sla.unit}")
+
+# 2. Fetch KPIs by role/audience: "vp", "data_engineering", "finops", or "dba"
+vp_kpis = rw.get_kpis(audience="vp")
+for name, result in vp_kpis.items():
+    print(f"{name} = {result.value} ({result.unit})")
+
+# 3. Pick only the exact KPIs you want
+custom_set = rw.get_kpis(names=["query_sla_compliance_pct", "queue_wait_ratio_pct", "wasted_scan_gb"])
+
+# 4. Run ANY custom read-only SQL KPI
+bi_count = rw.run_custom_kpi(
+    name="bi_select_1h",
+    sql="SELECT COUNT(*) AS kpi_value FROM sys_query_history WHERE query_type = 'SELECT' AND start_time >= DATEADD(minute, -60, GETDATE())",
+    unit="Count",
+)
+```
 
 ---
 
-## Quick Start (CLI)
+## Recommended Developer Usage
+
+| Use Case | Method to Call | What You Get |
+|---|---|---|
+| **Browse all KPIs** | `RedWatchClient.available_kpis(audience="vp")` | List of KPI names, units, audiences, descriptions |
+| **VP / Leadership report** | `rw.get_kpis(audience="vp")` | SLA compliance %, reliability %, P95 latency, ETL failure %, wasted scan GB, cost USD |
+| **Data Engineering debug** | `rw.get_kpis(audience="data_engineering")` + `rw.get_slow_queries(top_n=10)` | Queue wait %, spill %, 0-row heavy scans, ETL runtime, redacted slow SQL |
+| **FinOps cost check** | `rw.get_kpis(audience="finops")` | Total TB scanned, wasted GB from failed/cancelled queries, estimated USD |
+| **DBA table maintenance** | `rw.get_table_health(top_n_tables=25)` | `unsorted_pct`, `stats_off_pct`, `skew_rows`, `needs_vacuum`, `needs_analyze` |
+| **Storage footprint** | `rw.get_storage_metadata(top_n_tables=25)` | Total GB, per-schema GB, largest tables |
+| **Live concurrency** | `rw.get_workload_summary(lookback_minutes=15)` | Active, queued, completed, failed queries, throughput/min, avg queue wait |
+| **Custom SQL KPI** | `rw.run_custom_kpi(name, sql)` | Scalar result from any read-only `SELECT` / `WITH` query |
+
+---
+
+## Built-In KPI Catalog
+
+| KPI Name | Audience | Unit | Description |
+|---|---|---|---|
+| `query_sla_compliance_pct` | `vp`, `data_engineering` | `Percent` | % of completed queries finishing within `sla_seconds` |
+| `query_success_rate_pct` | `vp`, `dba` | `Percent` | % of finished queries succeeding without failure/cancellation |
+| `p95_query_execution_seconds` | `vp`, `data_engineering` | `Seconds` | 95th percentile query execution time |
+| `p99_query_execution_seconds` | `data_engineering`, `dba` | `Seconds` | 99th percentile tail query execution time |
+| `queue_wait_ratio_pct` | `data_engineering`, `dba` | `Percent` | % of total elapsed time spent waiting in queues |
+| `etl_pipeline_queries_count` | `data_engineering` | `Count` | `COPY`, `UNLOAD`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `CTAS` count |
+| `etl_avg_duration_seconds` | `data_engineering` | `Seconds` | Average execution time of ETL/DML queries |
+| `etl_failure_rate_pct` | `vp`, `data_engineering` | `Percent` | Failure rate % for ETL/pipeline queries |
+| `bi_select_queries_count` | `vp`, `data_engineering` | `Count` | Analytical `SELECT` query volume |
+| `active_distinct_users_count` | `vp`, `finops` | `Count` | Distinct `user_id`s running queries |
+| `spill_query_ratio_pct` | `data_engineering`, `dba` | `Percent` | % of queries spilling to disk |
+| `zero_row_heavy_scan_queries_count` | `data_engineering`, `finops` | `Count` | Heavy scans ($\ge$ `high_scan_mb_threshold`) returning 0 rows |
+| `total_data_scanned_tb` | `vp`, `finops` | `Count` | Total TB scanned in the window |
+| `wasted_scan_gb` | `vp`, `finops` | `Gigabytes` | GB scanned by failed or cancelled queries |
+| `estimated_query_scan_cost_usd` | `vp`, `finops` | `None` | Estimated scan cost (`total_data_scanned_tb * cost_per_tb_scanned_usd`) |
+
+---
+
+## Project Layout
+
+```text
+src/redwatch/
+├── client.py      # RedWatchClient — start here!
+├── kpis.py        # 15 built-in KPIs + register_kpi() for custom Python KPIs
+├── connector.py   # Async Redshift Data API client with retries & pagination
+├── models.py      # Pydantic response models
+├── sql_guard.py   # Strict read-only SQL validator & safe sql/ loader
+├── redaction.py   # Credential & SQL literal redaction
+└── errors.py      # Typed exceptions
+sql/               # Read-only Redshift SQL queries
+```
+
+## Development & Tests
 
 ```bash
-pip install redwatch
-
-# 1. Generate configuration interactively (or pass --non-interactive flags)
-redwatch init
-
-# 2. Validate config, AWS credentials, IAM permissions, and Redshift connectivity
-redwatch validate
-
-# 3. Deploy CloudFormation stack, Lambda collector, EventBridge schedule, dashboard & alarms
-redwatch deploy
-
-# 4. Inspect status or open the CloudWatch dashboard
-redwatch status
-redwatch dashboard
+pip install -e ".[dev]"
+pytest
+ruff check src tests
+mypy src
 ```
 
----
-
-## Installation Methods
-
-| Method | Best For | Documentation |
-|---|---|---|
-| **Python CLI (`pip install redwatch`)** | Fast interactive setup & stack management | [docs/cli.md](docs/cli.md) |
-| **AWS CloudFormation** | Native AWS IaC / enterprise review | [docs/cloudformation.md](docs/cloudformation.md) |
-| **S3 Release Bundle (`redwatch-aws-1.0.0.zip`)** | Air-gapped / GitHub Releases artifact upload | [docs/s3-deployment.md](docs/s3-deployment.md) |
-| **Docker / Compose** | Self-hosted containers & Prometheus/Grafana | [docs/docker.md](docs/docker.md) |
-| **Terraform** | Multi-cloud / Terraform pipelines | [docs/terraform.md](docs/terraform.md) |
-
----
-
-## Example Configuration (`redwatch.yaml`)
-
-See [redwatch.example.yaml](redwatch.example.yaml) for the full annotated configuration.
-
-```yaml
-version: "1.0"
-project:
-  name: redwatch
-  environment: production
-aws:
-  region: ap-south-1
-redshift:
-  type: provisioned
-  cluster_identifier: analytics-cluster
-  database: dev
-  authentication: iam
-  db_user: redwatch_monitor
-```
-
----
-
-## Security & Read-Only Guarantee
-
-- Monitoring queries are validated read-only (`SELECT` only — `DROP`, `DELETE`, `CANCEL`, `VACUUM`, etc. are blocked in code).
-- Query literals and embedded `CREDENTIALS` clauses are redacted before logging or exporting.
-- Separate deployment ([deployment-policy.json](infrastructure/policies/deployment-policy.json)) and runtime ([runtime-policy.json](infrastructure/policies/runtime-policy.json)) IAM policies are documented in [docs/security.md](docs/security.md).
-
----
-
-## Known Limitations
-
-- Redshift Data API enforces a 100 MB per-statement result size limit and requires IAM or Secrets Manager permissions.
-- `SVV_TABLE_INFO` requires superuser or explicit `SELECT` grant in Redshift and omits empty (0-row) tables.
-- Live AWS integration tests require an actual AWS account and Redshift target and were not executed in the offline build environment (all unit tests and CloudFormation lint checks ran locally).
-
----
-
-## Contributing & License
-
-- Contributions welcome! Read [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
-- Security disclosures: see [SECURITY.md](SECURITY.md).
-- Licensed under the [Apache License 2.0](LICENSE).
+Licensed under the [Apache License 2.0](LICENSE).
