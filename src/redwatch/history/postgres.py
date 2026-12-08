@@ -38,6 +38,7 @@ class PostgresHistoryStore(HistoryStore):
             CREATE TABLE IF NOT EXISTS redwatch_query_runs (
                 id SERIAL PRIMARY KEY,
                 query_id BIGINT NOT NULL,
+                query_fingerprint TEXT NOT NULL DEFAULT '',
                 execution_seconds DOUBLE PRECISION NOT NULL,
                 queue_seconds DOUBLE PRECISION NOT NULL,
                 recorded_at TIMESTAMPTZ NOT NULL
@@ -72,16 +73,23 @@ class PostgresHistoryStore(HistoryStore):
         execution_seconds: float,
         queue_seconds: float,
         recorded_at: datetime | None = None,
+        query_fingerprint: str = "",
     ) -> None:
         ts = recorded_at or datetime.now(timezone.utc)
         with self._engine.begin() as conn:
             conn.execute(
                 self._text(
                     "INSERT INTO redwatch_query_runs "
-                    "(query_id, execution_seconds, queue_seconds, recorded_at) "
-                    "VALUES (:qid, :exec_s, :q_s, :ts)"
+                    "(query_id, query_fingerprint, execution_seconds, queue_seconds, recorded_at) "
+                    "VALUES (:qid, :fp, :exec_s, :q_s, :ts)"
                 ),
-                {"qid": query_id, "exec_s": execution_seconds, "q_s": queue_seconds, "ts": ts},
+                {
+                    "qid": query_id,
+                    "fp": query_fingerprint,
+                    "exec_s": execution_seconds,
+                    "q_s": queue_seconds,
+                    "ts": ts,
+                },
             )
 
     def get_query_observations(self, query_id: int, *, hours: int) -> list[tuple[datetime, float]]:
@@ -93,6 +101,23 @@ class PostgresHistoryStore(HistoryStore):
                     "WHERE query_id = :qid AND recorded_at >= :cutoff ORDER BY recorded_at ASC"
                 ),
                 {"qid": query_id, "cutoff": cutoff},
+            ).fetchall()
+        return [(r[0], float(r[1])) for r in rows]
+
+    def get_fingerprint_observations(
+        self, fingerprint: str, *, hours: int
+    ) -> list[tuple[datetime, float]]:
+        if not fingerprint:
+            return []
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=max(1, hours))
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                self._text(
+                    "SELECT recorded_at, execution_seconds FROM redwatch_query_runs "
+                    "WHERE query_fingerprint = :fp AND recorded_at >= :cutoff "
+                    "ORDER BY recorded_at ASC"
+                ),
+                {"fp": fingerprint, "cutoff": cutoff},
             ).fetchall()
         return [(r[0], float(r[1])) for r in rows]
 

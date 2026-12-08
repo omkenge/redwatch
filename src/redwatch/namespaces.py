@@ -132,6 +132,17 @@ class QueriesNamespace(_BaseNamespace):
             query_id, current_window=current_window, baseline_window=baseline_window
         )
 
+    def compare_template(
+        self,
+        sql_or_fingerprint: str,
+        *,
+        current_window: str = "24h",
+        baseline_window: str = "7d",
+    ) -> QueryComparisonResult:
+        return self._rw.compare_query_template(
+            sql_or_fingerprint, current_window=current_window, baseline_window=baseline_window
+        )
+
 
 class TablesNamespace(_BaseNamespace):
     """Table statistics, skew, sort state, columns, Spectrum, and health inspection."""

@@ -8,7 +8,7 @@ from redwatch.analysis.root_cause import correlate_root_causes
 from redwatch.collectors.tables import TableCollector
 from redwatch.config import RedwatchConfig
 from redwatch.core.results import TableInspectionResult
-from redwatch.exceptions import QueryExecutionError
+from redwatch.exceptions import PermissionError, QueryExecutionError, UnsupportedCapabilityError
 from redwatch.history.base import HistoryStore
 from redwatch.intelligence import (
     RuleContext,
@@ -58,14 +58,20 @@ class TableAnalyzer:
             "sortkey1": info.sortkey1,
         }
         if depth in {"standard", "deep"}:
-            columns = self._tables.get_table_columns(schema, table)
-            evidence["column_count"] = len(columns)
+            try:
+                columns = self._tables.get_table_columns(schema, table)
+                evidence["column_count"] = len(columns)
+            except (PermissionError, UnsupportedCapabilityError) as exc:
+                evidence["columns_unavailable"] = str(exc)
         if depth == "deep":
-            skew = self._tables.get_table_skew(schema, table)
-            if skew is not None:
-                evidence["slice_skew_ratio"] = skew.slice_skew_ratio
-                evidence["min_slice_mb"] = skew.min_slice_mb
-                evidence["max_slice_mb"] = skew.max_slice_mb
+            try:
+                skew = self._tables.get_table_skew(schema, table)
+                if skew is not None:
+                    evidence["slice_skew_ratio"] = skew.slice_skew_ratio
+                    evidence["min_slice_mb"] = skew.min_slice_mb
+                    evidence["max_slice_mb"] = skew.max_slice_mb
+            except (PermissionError, UnsupportedCapabilityError) as exc:
+                evidence["slice_skew_unavailable"] = str(exc)
 
         ctx = RuleContext(tables=[info], table_previous_sizes_mb=prev_sizes)
         findings = detect_anomalies(ctx, registry=self._rules, rule_configs=self._config.rules)

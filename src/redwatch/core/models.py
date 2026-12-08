@@ -82,6 +82,7 @@ class QueryRecord(BaseModel):
 
     query_id: int
     query_text: str = ""
+    query_fingerprint: str = ""
     query_type: str = "UNKNOWN"
     user_id: int | None = None
     user_name: str | None = None

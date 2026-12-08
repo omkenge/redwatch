@@ -17,6 +17,7 @@ class InMemoryHistoryStore(HistoryStore):
     def __init__(self) -> None:
         self._lock = threading.RLock()
         self._queries: dict[int, list[tuple[datetime, float]]] = defaultdict(list)
+        self._fingerprints: dict[str, list[tuple[datetime, float]]] = defaultdict(list)
         self._tables: dict[str, list[dict[str, Any]]] = defaultdict(list)
         self._storage: list[dict[str, Any]] = []
         self._workloads: list[WorkloadSummary] = []
@@ -29,15 +30,27 @@ class InMemoryHistoryStore(HistoryStore):
         execution_seconds: float,
         queue_seconds: float,
         recorded_at: datetime | None = None,
+        query_fingerprint: str = "",
     ) -> None:
         ts = recorded_at or datetime.now(timezone.utc)
         with self._lock:
             self._queries[query_id].append((ts, execution_seconds))
+            if query_fingerprint:
+                self._fingerprints[query_fingerprint].append((ts, execution_seconds))
 
     def get_query_observations(self, query_id: int, *, hours: int) -> list[tuple[datetime, float]]:
         cutoff = datetime.now(timezone.utc) - timedelta(hours=max(1, hours))
         with self._lock:
             return [(ts, val) for ts, val in self._queries.get(query_id, []) if ts >= cutoff]
+
+    def get_fingerprint_observations(
+        self, fingerprint: str, *, hours: int
+    ) -> list[tuple[datetime, float]]:
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=max(1, hours))
+        with self._lock:
+            return [
+                (ts, val) for ts, val in self._fingerprints.get(fingerprint, []) if ts >= cutoff
+            ]
 
     def record_table_size(
         self,

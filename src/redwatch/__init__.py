@@ -71,6 +71,7 @@ from redwatch.history import (
     SQLiteHistoryStore,
 )
 from redwatch.intelligence import Rule, RuleContext, RuleRegistry
+from redwatch.sql import fingerprint_sql, normalize_sql
 
 __version__ = "1.0.0"
 
@@ -141,6 +142,8 @@ __all__ = [
     "export_json",
     "export_parquet",
     "findings_to_dataframe",
+    "fingerprint_sql",
     "list_supported_modules",
+    "normalize_sql",
     "to_dataframe",
 ]

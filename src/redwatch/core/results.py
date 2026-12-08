@@ -88,6 +88,7 @@ class QueryComparisonResult(BaseModel):
     """Historical query performance baseline comparison result."""
 
     query_id: int
+    template_fingerprint: str = ""
     current_window: str
     baseline_window: str
     current_avg_seconds: float | None = None

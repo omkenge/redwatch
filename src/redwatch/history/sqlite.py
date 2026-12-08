@@ -35,6 +35,7 @@ class SQLiteHistoryStore(HistoryStore):
                 CREATE TABLE IF NOT EXISTS query_runs (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     query_id INTEGER NOT NULL,
+                    query_fingerprint TEXT NOT NULL DEFAULT '',
                     execution_seconds REAL NOT NULL,
                     queue_seconds REAL NOT NULL,
                     recorded_at TEXT NOT NULL
@@ -76,6 +77,18 @@ class SQLiteHistoryStore(HistoryStore):
                 );
                 """
             )
+            cols = {
+                r["name"]
+                for r in self._conn.execute("PRAGMA table_info(query_runs)").fetchall()
+            }
+            if "query_fingerprint" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE query_runs ADD COLUMN query_fingerprint TEXT NOT NULL DEFAULT ''"
+                )
+            self._conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_query_runs_fp "
+                "ON query_runs(query_fingerprint, recorded_at)"
+            )
 
     def record_query_run(
         self,
@@ -84,13 +97,15 @@ class SQLiteHistoryStore(HistoryStore):
         execution_seconds: float,
         queue_seconds: float,
         recorded_at: datetime | None = None,
+        query_fingerprint: str = "",
     ) -> None:
         ts = (recorded_at or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
         with self._lock, self._conn:
             self._conn.execute(
-                "INSERT INTO query_runs (query_id, execution_seconds, queue_seconds, recorded_at) "
-                "VALUES (?, ?, ?, ?)",
-                (query_id, execution_seconds, queue_seconds, ts),
+                "INSERT INTO query_runs "
+                "(query_id, query_fingerprint, execution_seconds, queue_seconds, recorded_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (query_id, query_fingerprint, execution_seconds, queue_seconds, ts),
             )
 
     def get_query_observations(self, query_id: int, *, hours: int) -> list[tuple[datetime, float]]:
@@ -100,6 +115,23 @@ class SQLiteHistoryStore(HistoryStore):
                 "SELECT recorded_at, execution_seconds FROM query_runs "
                 "WHERE query_id = ? AND recorded_at >= ? ORDER BY recorded_at ASC",
                 (query_id, cutoff),
+            ).fetchall()
+        return [
+            (datetime.fromisoformat(r["recorded_at"]), float(r["execution_seconds"]))
+            for r in rows
+        ]
+
+    def get_fingerprint_observations(
+        self, fingerprint: str, *, hours: int
+    ) -> list[tuple[datetime, float]]:
+        if not fingerprint:
+            return []
+        cutoff = (datetime.now(timezone.utc) - timedelta(hours=max(1, hours))).isoformat()
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT recorded_at, execution_seconds FROM query_runs "
+                "WHERE query_fingerprint = ? AND recorded_at >= ? ORDER BY recorded_at ASC",
+                (fingerprint, cutoff),
             ).fetchall()
         return [
             (datetime.fromisoformat(r["recorded_at"]), float(r["execution_seconds"]))

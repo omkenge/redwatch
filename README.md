@@ -36,6 +36,8 @@ Local development install:
 pip install -e ".[dev]"
 ```
 
+> **Note:** Install with `pip install Redwatch`, and always import the lowercase package in Python: `from redwatch import RedshiftWatch` (required on case-sensitive Linux/macOS environments).
+
 ---
 
 ## Quick Start
@@ -147,6 +149,7 @@ Every capability can be called either as a flat method (`rw.<function>()`) or vi
 | `get_query_execution_stats(query_id, include_explain=False)` | `rw.queries.stats(qid)` | `rw.get_query_execution_stats(12345, include_explain=True)` | Aggregates query steps into `QueryExecutionStats` (`total_scanned_mb`, `total_spill_mb`, `has_disk_spill`, dominant step) and runs `EXPLAIN` only if explicitly requested. |
 | `analyze_query(query_id, include_explain=False)` | `rw.queries.analyze(qid)` | `rw.analyze_query(12345)` | Deep one-call diagnostic producing `QueryAnalysisResult` explaining *why* a query was slow (scan volume, disk spill, queueing, historical regression, root causes, and concrete next steps). |
 | `compare_query_performance(query_id, current_window="24h", baseline_window="7d")` | `rw.queries.compare(qid)` | `rw.compare_query_performance(12345, current_window="24h", baseline_window="7d")` | Compares average execution time in `current_window` against `baseline_window` using stored snapshots in `history_store` to flag `regressed=True/False`. |
+| `compare_query_template(sql_or_fingerprint, current_window="24h", baseline_window="7d")` | `rw.queries.compare_template(sql)` | `rw.compare_query_template("SELECT * FROM public.orders WHERE id = 1")` | Groups repeated runs of the same normalized SQL template across different `query_id`s (ignoring literal/parameter differences) and detects runtime regressions. |
 
 ---
 

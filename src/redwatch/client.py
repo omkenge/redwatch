@@ -73,6 +73,7 @@ from redwatch.namespaces import (
     TablesNamespace,
     WorkloadNamespace,
 )
+from redwatch.sql import fingerprint_sql
 
 
 class RedshiftWatch:
@@ -514,6 +515,8 @@ class RedshiftWatch:
         if self._history is not None:
             for q in queries:
                 b = self._history.get_query_baseline(q.query_id)
+                if b is None and q.query_fingerprint:
+                    b = self._history.get_fingerprint_baseline(q.query_fingerprint)
                 if b is not None:
                     baselines[q.query_id] = b
             for t in tables:
@@ -566,6 +569,7 @@ class RedshiftWatch:
                 execution_seconds=q.execution_seconds,
                 queue_seconds=q.queue_seconds,
                 recorded_at=q.start_time,
+                query_fingerprint=q.query_fingerprint,
             )
         for tbl in storage.largest_tables:
             self._history.record_table_size(
@@ -581,6 +585,47 @@ class RedshiftWatch:
         self._history.record_findings(report.findings)
         return len(queries) + len(storage.largest_tables)
 
+    def _build_query_comparison(
+        self,
+        *,
+        query_id: int,
+        template_fingerprint: str,
+        label: str,
+        cur_obs: list[Any],
+        base_obs: list[Any],
+        current_window: str,
+        baseline_window: str,
+    ) -> QueryComparisonResult:
+        cur_avg = (sum(v for _, v in cur_obs) / len(cur_obs)) if cur_obs else None
+        base_avg = (sum(v for _, v in base_obs) / len(base_obs)) if base_obs else None
+        ratio: float | None = None
+        regressed = False
+        multiplier = self._config.rules["query_regression"].multiplier or 1.5
+        if cur_avg is not None and base_avg is not None and base_avg > 0:
+            ratio = round(cur_avg / base_avg, 4)
+            regressed = ratio >= multiplier
+
+        if cur_avg is None or base_avg is None:
+            summary = f"Insufficient historical observations for {label}."
+        else:
+            summary = (
+                f"{label}: current={cur_avg:.2f}s ({current_window}), "
+                f"baseline={base_avg:.2f}s ({baseline_window}), ratio={ratio:.2f}x"
+            )
+        return QueryComparisonResult(
+            query_id=query_id,
+            template_fingerprint=template_fingerprint,
+            current_window=current_window,
+            baseline_window=baseline_window,
+            current_avg_seconds=round(cur_avg, 4) if cur_avg is not None else None,
+            baseline_avg_seconds=round(base_avg, 4) if base_avg is not None else None,
+            regression_ratio=ratio,
+            regressed=regressed,
+            sample_count_current=len(cur_obs),
+            sample_count_baseline=len(base_obs),
+            summary=summary,
+        )
+
     def compare_query_performance(
         self,
         query_id: int,
@@ -595,36 +640,41 @@ class RedshiftWatch:
             )
         cur_hours = parse_window_hours(current_window)
         base_hours = parse_window_hours(baseline_window)
-        cur_obs = self._history.get_query_observations(query_id, hours=cur_hours)
-        base_obs = self._history.get_query_observations(query_id, hours=base_hours)
-
-        cur_avg = (sum(v for _, v in cur_obs) / len(cur_obs)) if cur_obs else None
-        base_avg = (sum(v for _, v in base_obs) / len(base_obs)) if base_obs else None
-        ratio: float | None = None
-        regressed = False
-        multiplier = self._config.rules["query_regression"].multiplier or 1.5
-        if cur_avg is not None and base_avg is not None and base_avg > 0:
-            ratio = round(cur_avg / base_avg, 4)
-            regressed = ratio >= multiplier
-
-        if cur_avg is None or base_avg is None:
-            summary = f"Insufficient historical observations for query {query_id}."
-        else:
-            summary = (
-                f"Query {query_id}: current={cur_avg:.2f}s ({current_window}), "
-                f"baseline={base_avg:.2f}s ({baseline_window}), ratio={ratio:.2f}x"
-            )
-        return QueryComparisonResult(
+        return self._build_query_comparison(
             query_id=query_id,
+            template_fingerprint="",
+            label=f"Query {query_id}",
+            cur_obs=self._history.get_query_observations(query_id, hours=cur_hours),
+            base_obs=self._history.get_query_observations(query_id, hours=base_hours),
             current_window=current_window,
             baseline_window=baseline_window,
-            current_avg_seconds=round(cur_avg, 4) if cur_avg is not None else None,
-            baseline_avg_seconds=round(base_avg, 4) if base_avg is not None else None,
-            regression_ratio=ratio,
-            regressed=regressed,
-            sample_count_current=len(cur_obs),
-            sample_count_baseline=len(base_obs),
-            summary=summary,
+        )
+
+    def compare_query_template(
+        self,
+        sql_or_fingerprint: str,
+        *,
+        current_window: str = "24h",
+        baseline_window: str = "7d",
+    ) -> QueryComparisonResult:
+        """Compare recurring query runs sharing a normalized SQL fingerprint across windows."""
+        if self._history is None:
+            raise HistoryStoreError(
+                "compare_query_template() requires a configured history_store."
+            )
+        clean = sql_or_fingerprint.strip()
+        is_hex16 = len(clean) == 16 and all(c in "0123456789abcdef" for c in clean.lower())
+        fp = clean.lower() if is_hex16 else fingerprint_sql(clean)
+        cur_hours = parse_window_hours(current_window)
+        base_hours = parse_window_hours(baseline_window)
+        return self._build_query_comparison(
+            query_id=0,
+            template_fingerprint=fp,
+            label=f"Template {fp}",
+            cur_obs=self._history.get_fingerprint_observations(fp, hours=cur_hours),
+            base_obs=self._history.get_fingerprint_observations(fp, hours=base_hours),
+            current_window=current_window,
+            baseline_window=baseline_window,
         )
 
 

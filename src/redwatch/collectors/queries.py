@@ -19,6 +19,7 @@ from redwatch.sql import (
     build_svl_query_summary_sql,
     build_sys_query_history_sql,
     build_sys_query_text_sql,
+    fingerprint_sql,
 )
 
 
@@ -58,12 +59,14 @@ class QueryCollector(BaseCollector):
     ) -> QueryRecord:
         spill_mb = float(row.get("spill_mb") or 0.0)
         scanned_raw = row.get("scanned_bytes")
+        raw_text = str(row.get("query_text") or "")
         return QueryRecord(
             query_id=int(row.get("query_id") or 0),
             query_text=redact_sql(
-                str(row.get("query_text") or ""),
+                raw_text,
                 redact_literals=self._config.redact_sql_literals,
             ),
+            query_fingerprint=fingerprint_sql(raw_text),
             query_type=str(row.get("query_type") or "UNKNOWN"),
             user_id=int(row["user_id"]) if row.get("user_id") is not None else None,
             database_name=str(row.get("database_name") or self._config.database),

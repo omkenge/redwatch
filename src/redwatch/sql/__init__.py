@@ -7,7 +7,13 @@ from redwatch.sql.diagnostics import (
     build_list_schemas_sql,
     build_load_errors_sql,
 )
-from redwatch.sql.guard import quote_literal, validate_identifier, validate_read_only_sql
+from redwatch.sql.guard import (
+    fingerprint_sql,
+    normalize_sql,
+    quote_literal,
+    validate_identifier,
+    validate_read_only_sql,
+)
 from redwatch.sql.query_details import (
     build_query_detail_sql,
     build_svl_query_summary_sql,
@@ -61,6 +67,8 @@ __all__ = [
     "build_table_info_sql",
     "build_user_workload_sql",
     "build_workload_summary_sql",
+    "fingerprint_sql",
+    "normalize_sql",
     "quote_literal",
     "validate_identifier",
     "validate_read_only_sql",

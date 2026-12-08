@@ -36,6 +36,7 @@ class HistoryStore(ABC):
         execution_seconds: float,
         queue_seconds: float,
         recorded_at: datetime | None = None,
+        query_fingerprint: str = "",
     ) -> None:
         """Persist a query execution duration observation."""
 
@@ -51,6 +52,22 @@ class HistoryStore(ABC):
     def get_query_baseline(self, query_id: int, *, hours: int = 168) -> float | None:
         """Return mean execution duration for query_id across stored history, or None."""
         obs = self.get_query_observations(query_id, hours=hours)
+        if not obs:
+            return None
+        return sum(val for _, val in obs) / len(obs)
+
+    def get_fingerprint_observations(
+        self,
+        fingerprint: str,
+        *,
+        hours: int,
+    ) -> list[tuple[datetime, float]]:
+        """Return (timestamp, execution_seconds) observations for a normalized SQL fingerprint."""
+        return []
+
+    def get_fingerprint_baseline(self, fingerprint: str, *, hours: int = 168) -> float | None:
+        """Return mean execution duration for a SQL template fingerprint, or None."""
+        obs = self.get_fingerprint_observations(fingerprint, hours=hours)
         if not obs:
             return None
         return sum(val for _, val in obs) / len(obs)

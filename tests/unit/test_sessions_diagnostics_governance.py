@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from redwatch import (
     DeploymentType,
+    PermissionError,
     RedshiftWatch,
     UnsupportedCapabilityError,
+    fingerprint_sql,
     list_supported_modules,
+    normalize_sql,
 )
 from redwatch.config import RedwatchConfig
 from redwatch.core.connection import RedshiftConnection
@@ -26,6 +31,7 @@ from redwatch.sql import (
     validate_read_only_sql,
 )
 from tests.unit.test_collectors_and_analysis import (
+    _build_mock_watch,
     _FakeCloudWatch,
     _FakeRedshiftApi,
     _RoutingDataClient,
@@ -257,3 +263,76 @@ def test_serverless_boundaries_for_locks_and_alerts() -> None:
             rw.get_alert_events()
     finally:
         rw.close()
+
+
+def test_sql_fingerprinting_and_template_regression(tmp_path: Path) -> None:
+    sql_a = "/* etl */ SELECT * FROM public.orders WHERE id IN (1, 2, 3) AND tag = 'alpha'"
+    sql_b = "select * from public.orders where id in (99, 100) and tag = 'beta' -- daily"
+    assert normalize_sql(sql_a) == normalize_sql(sql_b)
+    fp = fingerprint_sql(sql_a)
+    assert len(fp) == 16
+    assert fp == fingerprint_sql(sql_b)
+    assert fingerprint_sql("   ") == ""
+
+    db_file = tmp_path / "template_history.db"
+    rw = RedshiftWatch(
+        cluster_identifier="prod-rs",
+        database="analytics",
+        db_user="monitor",
+        region="ap-south-1",
+        history_store=f"sqlite:///{db_file}",
+    )
+    assert rw.history is not None
+    try:
+        three_days_ago = datetime.now(timezone.utc) - timedelta(days=3)
+        rw.history.record_query_run(
+            query_id=1001,
+            execution_seconds=20.0,
+            queue_seconds=0.5,
+            recorded_at=three_days_ago,
+            query_fingerprint=fp,
+        )
+        rw.history.record_query_run(
+            query_id=2002,
+            execution_seconds=120.0,
+            queue_seconds=1.0,
+            query_fingerprint=fp,
+        )
+        cmp = rw.queries.compare_template(sql_b, current_window="24h", baseline_window="7d")
+        assert cmp.template_fingerprint == fp
+        assert cmp.regressed is True
+        assert cmp.regression_ratio is not None and cmp.regression_ratio > 1.5
+    finally:
+        rw.close()
+
+
+def test_graceful_permission_fallback_on_table_and_query_analysis() -> None:
+    rw = _build_extended_watch(serverless=False)
+    try:
+        def _deny_skew(_schema: str, _table: str) -> Any:
+            raise PermissionError("permission denied for relation svv_diskusage")
+
+        def _deny_columns(_schema: str, _table: str) -> Any:
+            raise PermissionError("permission denied for relation svv_columns")
+
+        rw._tables.get_table_skew = _deny_skew  # type: ignore[method-assign]
+        rw._tables.get_table_columns = _deny_columns  # type: ignore[method-assign]
+
+        report = rw.inspect_table("public", "orders", depth="deep")
+        assert "columns_unavailable" in report.evidence
+        assert "slice_skew_unavailable" in report.evidence
+        assert any(f.rule_id == "TABLE_SKEW" for f in report.findings)
+    finally:
+        rw.close()
+
+    qrw = _build_mock_watch()
+    try:
+        def _deny_stats(*_args: Any, **_kwargs: Any) -> Any:
+            raise PermissionError("permission denied for relation sys_query_detail")
+
+        qrw._queries.get_query_execution_stats = _deny_stats  # type: ignore[method-assign]
+        qrep = qrw.analyze_query(12345)
+        assert "step_details_unavailable" in qrep.evidence
+        assert any(f.rule_id == "SLOW_QUERY" for f in qrep.findings)
+    finally:
+        qrw.close()
