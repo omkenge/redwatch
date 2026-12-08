@@ -3,6 +3,13 @@
 from __future__ import annotations
 
 from redwatch.collectors.cluster_health import ClusterHealthCollector
+from redwatch.collectors.kpi import (
+    KPI_CATALOG,
+    KpiCollector,
+    KpiDefinition,
+    list_kpi_catalog,
+    register_kpi,
+)
 from redwatch.collectors.query_performance import QueryPerformanceCollector
 from redwatch.collectors.query_resource import QueryResourceCollector
 from redwatch.collectors.storage import StorageCollector
@@ -17,6 +24,7 @@ BUILTIN_COLLECTORS = (
     ClusterHealthCollector,
     WorkloadCollector,
     TableHealthCollector,
+    KpiCollector,
 )
 
 
@@ -30,11 +38,16 @@ def create_default_collector_registry() -> CollectorRegistry:
 
 __all__ = [
     "BUILTIN_COLLECTORS",
+    "KPI_CATALOG",
     "ClusterHealthCollector",
+    "KpiCollector",
+    "KpiDefinition",
     "QueryPerformanceCollector",
     "QueryResourceCollector",
     "StorageCollector",
     "TableHealthCollector",
     "WorkloadCollector",
     "create_default_collector_registry",
+    "list_kpi_catalog",
+    "register_kpi",
 ]

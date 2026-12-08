@@ -113,6 +113,8 @@ _ENV_MAP: dict[str, tuple[tuple[str, ...], str]] = {
     "REDWATCH_PROMETHEUS_PORT": (("exporters", "prometheus", "port"), "int"),
     "REDWATCH_PROMETHEUS_BIND_ADDRESS": (("exporters", "prometheus", "bind_address"), "str"),
     "REDWATCH_LOG_LEVEL": (("runtime", "log_level"), "str"),
+    "REDWATCH_KPI_SLA_SECONDS": (("collectors", "kpi", "sla_seconds"), "float"),
+    "REDWATCH_KPI_COST_PER_TB_USD": (("collectors", "kpi", "cost_per_tb_scanned_usd"), "float"),
 }
 
 
@@ -142,6 +144,11 @@ def apply_env_overrides(
                 parsed = int(raw_val)
             except ValueError as exc:
                 raise ConfigurationError(f"Invalid integer for {env_key}: {raw_val!r}") from exc
+        elif kind == "float":
+            try:
+                parsed = float(raw_val)
+            except ValueError as exc:
+                raise ConfigurationError(f"Invalid float for {env_key}: {raw_val!r}") from exc
         else:
             parsed = raw_val
         _set_nested(updated, path, parsed)
@@ -161,10 +168,23 @@ def apply_env_overrides(
             "cluster_health",
             "workload",
             "table_health",
+            "kpi",
         ):
             node = collectors.setdefault(cname, {})
             if isinstance(node, dict):
                 node["enabled"] = cname in enabled
+
+    # Allow selecting any built-in KPIs via REDWATCH_ENABLED_KPIS=query_sla_compliance_pct,...
+    if "REDWATCH_ENABLED_KPIS" in source and source["REDWATCH_ENABLED_KPIS"].strip():
+        selected_kpis = [
+            item.strip()
+            for item in source["REDWATCH_ENABLED_KPIS"].split(",")
+            if item.strip()
+        ]
+        collectors = updated.setdefault("collectors", {})
+        kpi_node = collectors.setdefault("kpi", {})
+        if isinstance(kpi_node, dict):
+            kpi_node["enabled_kpis"] = selected_kpis
 
     return updated
 

@@ -65,7 +65,7 @@ variable "monitoring_interval_minutes" {
 variable "enabled_collectors" {
   type        = string
   description = "Comma-separated list of enabled collectors."
-  default     = "storage,query_performance,query_resource,cluster_health,workload,table_health"
+  default     = "storage,query_performance,query_resource,cluster_health,workload,table_health,kpi"
 }
 
 variable "cloudwatch_namespace" {

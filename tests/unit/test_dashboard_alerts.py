@@ -74,7 +74,7 @@ def test_serverless_dashboard_and_grafana_dashboard() -> None:
     assert "serverless_queries_queued" in dumped
     gf_body = build_grafana_dashboard(cfg)
     assert gf_body["uid"] == "redwatch-redshift-360"
-    assert len(gf_body["panels"]) == 9
+    assert len(gf_body["panels"]) == 11
     assert json.loads(render_grafana_dashboard_json(cfg))["title"] == "RedWatch-Redshift-360"
 
 

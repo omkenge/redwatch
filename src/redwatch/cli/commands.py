@@ -30,6 +30,7 @@ from redwatch.cli.discovery import (
     discover_serverless_workgroups,
     run_validation_suite,
 )
+from redwatch.collectors.kpi import list_kpi_catalog
 from redwatch.config import (
     build_default_config,
     dump_config_yaml,
@@ -220,6 +221,10 @@ def configure(
     s3_bucket: Annotated[str | None, typer.Option("--s3-bucket")] = None,
     namespace: Annotated[str | None, typer.Option("--namespace")] = None,
     alert_email: Annotated[str | None, typer.Option("--alert-email")] = None,
+    kpis: Annotated[
+        str | None,
+        typer.Option("--kpis", help="Comma-separated KPI names to enable, or 'all'."),
+    ] = None,
 ) -> None:
     """Update or migrate an existing RedWatch YAML configuration file."""
     try:
@@ -245,7 +250,21 @@ def configure(
     if alert_email is not None:
         alerts = alerts.model_copy(update={"notification_email": alert_email})
 
-    updated = cfg.model_copy(update={"exporters": exporters, "alerts": alerts})
+    collectors = cfg.collectors
+    if kpis is not None:
+        raw_items = [item.strip() for item in kpis.split(",") if item.strip()]
+        selected_kpis = [] if raw_items == ["all"] else raw_items
+        collectors = collectors.model_copy(
+            update={
+                "kpi": collectors.kpi.model_copy(
+                    update={"enabled": True, "enabled_kpis": selected_kpis}
+                )
+            }
+        )
+
+    updated = cfg.model_copy(
+        update={"exporters": exporters, "alerts": alerts, "collectors": collectors}
+    )
     config_file.write_text(dump_config_yaml(updated), encoding="utf-8")
     console.print(f"[green]Updated configuration:[/green] {config_file}")
 
@@ -437,6 +456,69 @@ def dashboard(
             raise typer.Exit(code=1) from exc
 
     console.print(f"[bold]Dashboard URL:[/bold] {build_dashboard_url(cfg.aws.region, dash_name)}")
+
+
+@app.command()
+def kpis(
+    config_file: Annotated[
+        Path | None, typer.Option("--config", "-c", help="Optional path to redwatch.yaml.")
+    ] = None,
+    audience: Annotated[
+        str | None,
+        typer.Option(
+            "--audience",
+            "-a",
+            help="Filter KPIs by audience (vp, data_engineering, finops, dba, developer).",
+        ),
+    ] = None,
+) -> None:
+    """List built-in and developer-configured Redshift KPIs."""
+    selected: set[str] | None = None
+    custom_kpis = []
+    if config_file is not None and config_file.exists():
+        try:
+            cfg = load_config(config_file)
+        except RedWatchError as exc:
+            console.print(f"[red]Configuration error:[/red] {exc}")
+            raise typer.Exit(code=1) from exc
+        if cfg.collectors.kpi.enabled_kpis and "all" not in {
+            x.lower() for x in cfg.collectors.kpi.enabled_kpis
+        }:
+            selected = set(cfg.collectors.kpi.enabled_kpis)
+        custom_kpis = cfg.collectors.kpi.custom_kpis
+
+    table = Table(title="RedWatch Redshift KPIs")
+    table.add_column("KPI Name", style="bold", no_wrap=True)
+    table.add_column("Source", no_wrap=True)
+    table.add_column("Audience")
+    table.add_column("Unit", no_wrap=True)
+    table.add_column("Status", no_wrap=True)
+    table.add_column("Description")
+
+    for kpi_def in list_kpi_catalog(audience=audience):
+        is_enabled = selected is None or kpi_def.name in selected
+        table.add_row(
+            kpi_def.name,
+            "builtin",
+            ", ".join(kpi_def.audience),
+            kpi_def.unit.value,
+            "[green]ENABLED[/green]" if is_enabled else "[dim]DISABLED[/dim]",
+            kpi_def.description,
+        )
+
+    for custom in custom_kpis:
+        if audience and audience.strip().lower() != custom.audience.lower():
+            continue
+        table.add_row(
+            custom.name,
+            "custom",
+            custom.audience,
+            custom.unit.value,
+            "[green]ENABLED[/green]",
+            custom.description or custom.sql,
+        )
+
+    console.print(table)
 
 
 @app.command()
