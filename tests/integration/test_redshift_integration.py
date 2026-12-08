@@ -1,4 +1,4 @@
-"""Optional integration tests executed only when REDWATCH_RUN_INTEGRATION=1."""
+"""Optional live Redshift integration tests (skipped unless REDWATCH_RUN_INTEGRATION=1)."""
 
 from __future__ import annotations
 
@@ -6,21 +6,30 @@ import os
 
 import pytest
 
-from redwatch.config import load_config
-from redwatch.runtime import build_monitoring_engine
+from redwatch import RedshiftWatch
 
 pytestmark = pytest.mark.integration
 
 
 @pytest.mark.skipif(
     os.environ.get("REDWATCH_RUN_INTEGRATION") != "1",
-    reason=(
-        "Set REDWATCH_RUN_INTEGRATION=1 and configure REDWATCH_CONFIG_PATH "
-        "to run live AWS tests."
-    ),
+    reason="Set REDWATCH_RUN_INTEGRATION=1 with AWS credentials to run live Redshift tests.",
 )
-def test_live_redshift_collection_and_export() -> None:
-    cfg = load_config(os.environ.get("REDWATCH_CONFIG_PATH"))
-    engine = build_monitoring_engine(cfg)
-    summary = engine.run_once(collectors=["storage", "query_performance", "workload"], force=True)
-    assert summary.total_records_collected > 0
+def test_live_redshift_observability() -> None:
+    cluster_id = os.environ["REDWATCH_CLUSTER_ID"]
+    database = os.environ.get("REDWATCH_DATABASE", "dev")
+    db_user = os.environ.get("REDWATCH_DB_USER", "redwatch_monitor")
+    region = os.environ.get("REDWATCH_REGION", "us-east-1")
+
+    with RedshiftWatch(
+        cluster_identifier=cluster_id,
+        database=database,
+        db_user=db_user,
+        region=region,
+        auth="iam",
+    ) as rw:
+        assert rw.test_connection() is True
+        info = rw.get_cluster_info()
+        assert info.target_id == cluster_id
+        storage = rw.get_storage_summary()
+        assert storage.table_count >= 0

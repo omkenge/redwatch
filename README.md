@@ -1,120 +1,116 @@
-# RedWatch — Amazon Redshift Observability Platform
+# Redwatch — Universal Redshift Observability Python SDK (v1.0)
 
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/Python-3.12+-blue.svg)](pyproject.toml)
+**Deep Amazon Redshift observability through simple Python function calls.**
 
-**RedWatch** is an open-source, cloud-native monitoring, observability, and performance analytics platform for **Amazon Redshift** (both **Provisioned** clusters and **Serverless** workgroups).
-
-Organizations can deploy RedWatch into their own AWS accounts via **CLI**, **AWS CloudFormation**, **S3 release bundle**, **Terraform**, or **Docker**, with every deployment mode powered by **one shared monitoring engine**.
+`Redwatch` is a pure Python SDK dedicated exclusively to **Amazon Redshift** (Provisioned clusters and Redshift Serverless workgroups). It provides structured metadata extraction, query diagnostics, table health inspection, WLM analysis, deterministic rules, optional historical tracking, and explainable root-cause hypotheses—with no servers, dashboards, or deployment infrastructure required.
 
 ---
 
-## Architecture
+## Key Capabilities
 
-```mermaid
-flowchart LR
-    CLI["CLI / Docker / EventBridge Lambda"] --> Engine["Shared MonitoringEngine"]
-    Engine --> Collectors["6 Collector Plugins<br/>(Storage, QueryPerf, QueryResource, ClusterHealth, Workload, TableHealth)"]
-    Collectors --> Connector["Redshift Data API + CloudWatch Reader"]
-    Engine --> Processor["Processing Engine<br/>(Normalize, Percentiles, Growth, Thresholds)"]
-    Processor --> CW["CloudWatch Metrics + Logs Insights<br/>(RedWatch-Redshift-360 Dashboard)"]
-    Processor --> S3["S3 Partitioned Parquet<br/>(Optional Historical Analytics)"]
-    Processor --> Prom["Prometheus Endpoint<br/>(Optional Self-Hosted / Grafana)"]
-```
-
-See [docs/architecture.md](docs/architecture.md) and ADRs in `docs/adr/` for full design details.
+- **Cluster Observability**: Cluster/workgroup metadata and CloudWatch metrics (`CPUUtilization`, `DatabaseConnections`, `PercentageDiskSpaceUsed`, `ReadIOPS`/`WriteIOPS`, `ComputeCapacity`, `QueriesRunning`, `QueriesQueued`).
+- **Query Observability & Deep Analysis**: Time-bounded extraction from `SYS_QUERY_HISTORY`, `SYS_QUERY_DETAIL`, `SYS_QUERY_TEXT`, `SVL_QUERY_SUMMARY`, `STV_INFLIGHT` with scan, disk spill, queueing, optional `EXPLAIN`, and baseline regression analysis.
+- **Table & Storage Observability**: Physical metadata from `SVV_TABLE_INFO`, `SVV_TABLES`, `SVV_COLUMNS`, and `SVV_DISKUSAGE` (skew, unsorted %, `stats_off`, sort keys, storage growth).
+- **Workload Management (WLM)**: Queue wait, execution time, service-class breakdown (`STL_WLM_QUERY` on Provisioned; `SYS_QUERY_HISTORY` breakdown on Serverless).
+- **12 Deterministic Intelligence Rules**: `SLOW_QUERY`, `QUERY_REGRESSION`, `HIGH_SCAN_VOLUME`, `DISK_SPILL`, `TABLE_SKEW`, `TABLE_UNSORTED`, `STALE_STATISTICS`, `HIGH_CPU`, `STORAGE_PRESSURE`, `WORKLOAD_QUEUEING`, `TABLE_GROWTH_ANOMALY`, and `QUERY_FAILURE_SPIKE`—plus custom rule registration.
+- **Optional Historical Persistence**: Works statelessly, or stores snapshots in-memory (`memory://`), SQLite (`sqlite:///redshift_history.db`), or PostgreSQL (`postgresql://...`).
+- **Safety by Default**: Strict read-only SQL validation, explicit-column projections (no `SELECT *`), bounded queries, and automatic credential/SQL-literal masking.
 
 ---
 
-## Key Features
-
-- **Unified Redshift Support**: Works with both **Redshift Provisioned** and **Redshift Serverless** via the AWS Redshift Data API (`SYS_QUERY_HISTORY`, `SYS_QUERY_DETAIL`, `SYS_SESSION_HISTORY`, `SVV_TABLE_INFO`) plus AWS-vended CloudWatch metrics.
-- **6 Modular Collector Plugins**:
-  - `storage`: Total, database, schema, and top-N table storage, row counts, and storage growth.
-  - `query_performance`: Top 30 slowest queries, execution/queue durations, returned rows/bytes, redacted SQL text.
-  - `query_resource`: Scan volume, local/remote disk spill MB, read/write blocks.
-  - `cluster_health`: CPU / Serverless RPU utilization, storage %, DB connections, active sessions.
-  - `workload`: Active, queued, completed, failed, cancelled queries, throughput, failure rate.
-  - `table_health`: Unsorted %, stale statistics (`stats_off`), row skew, vacuum/analyze candidates.
-- **Cost-Conscious Cardinality Controls**: Low-cardinality aggregates (`avg`, `p50`, `p95`, `max`) go to CloudWatch Metrics; high-cardinality per-query and per-table records go to CloudWatch Logs Insights and optional S3 Parquet.
-- **RedWatch-Redshift-360 Dashboard & Alarms**: 12-section CloudWatch dashboard (with explicit unavailable notices when a collector is disabled), optional Grafana JSON, and configurable CloudWatch Alarms + SNS alerts.
-- **Secure by Default**: Read-only SQL guardrails, query-text & credential redaction, least-privilege IAM policies, encrypted S3 buckets with public access blocked, and zero hardcoded credentials.
-- **Optional AWS Glue & Apache Iceberg Integration**: Independently packaged starter bundle (`redwatch-glue-iceberg-<version>.zip`) demonstrating Glue 4.0 native Iceberg tables (`--datalake-formats iceberg`).
-
----
-
-## Quick Start (CLI)
+## Installation
 
 ```bash
-pip install redwatch
+pip install Redwatch
+# Optional extras:
+pip install "Redwatch[direct]"   # Direct host/port psycopg connection
+pip install "Redwatch[postgres]" # PostgreSQL history store
+pip install "Redwatch[pandas]"   # report.to_dataframe()
+pip install "Redwatch[parquet]"  # export_parquet()
+```
 
-# 1. Generate configuration interactively (or pass --non-interactive flags)
-redwatch init
+Local development install:
 
-# 2. Validate config, AWS credentials, IAM permissions, and Redshift connectivity
-redwatch validate
-
-# 3. Deploy CloudFormation stack, Lambda collector, EventBridge schedule, dashboard & alarms
-redwatch deploy
-
-# 4. Inspect status or open the CloudWatch dashboard
-redwatch status
-redwatch dashboard
+```bash
+pip install -e ".[dev]"
 ```
 
 ---
 
-## Installation Methods
+## Quick Start
 
-| Method | Best For | Documentation |
-|---|---|---|
-| **Python CLI (`pip install redwatch`)** | Fast interactive setup & stack management | [docs/cli.md](docs/cli.md) |
-| **AWS CloudFormation** | Native AWS IaC / enterprise review | [docs/cloudformation.md](docs/cloudformation.md) |
-| **S3 Release Bundle (`redwatch-aws-1.0.0.zip`)** | Air-gapped / GitHub Releases artifact upload | [docs/s3-deployment.md](docs/s3-deployment.md) |
-| **Docker / Compose** | Self-hosted containers & Prometheus/Grafana | [docs/docker.md](docs/docker.md) |
-| **Terraform** | Multi-cloud / Terraform pipelines | [docs/terraform.md](docs/terraform.md) |
+### IAM / Redshift Data API (Recommended)
 
----
+```python
+from redwatch import RedshiftWatch
 
-## Example Configuration (`redwatch.yaml`)
+with RedshiftWatch(
+    cluster_identifier="production-cluster",
+    database="analytics",
+    db_user="redwatch_monitor",
+    region="ap-south-1",
+    auth="iam",
+) as rw:
+    rw.test_connection()
+    print(rw.get_cluster_info())
+    print(rw.get_slow_queries(hours=24, threshold_seconds=60))
+    report = rw.inspect_table("public", "orders", depth="deep")
+    print(report.summary, report.findings)
+```
 
-See [redwatch.example.yaml](redwatch.example.yaml) for the full annotated configuration.
+### Redshift Serverless
 
-```yaml
-version: "1.0"
-project:
-  name: redwatch
-  environment: production
-aws:
-  region: ap-south-1
-redshift:
-  type: provisioned
-  cluster_identifier: analytics-cluster
-  database: dev
-  authentication: iam
-  db_user: redwatch_monitor
+```python
+with RedshiftWatch(
+    workgroup_name="analytics-wg",
+    database="dev",
+    region="ap-south-1",
+    deployment_type="serverless",
+    auth="iam",
+) as rw:
+    print(rw.get_serverless_metrics(hours=12))
+    print(rw.analyze_workload(hours=24).to_json())
+```
+
+### Direct Host / Password Connection (Read-Only)
+
+```python
+with RedshiftWatch(
+    host="redshift-cluster.example.amazonaws.com",
+    port=5439,
+    database="dev",
+    user="redwatch_monitor",
+    password="...",
+    read_only=True,
+) as rw:
+    rw.test_connection()
+    print(rw.get_table_stats(schema="public"))
+```
+
+### Optional Historical Tracking
+
+```python
+rw = RedshiftWatch(
+    cluster_identifier="production-cluster",
+    database="analytics",
+    db_user="redwatch_monitor",
+    region="ap-south-1",
+    history_store="sqlite:///redshift_history.db",
+)
+rw.record_snapshot(hours=24)
+cmp = rw.compare_query_performance(query_id=12345, current_window="24h", baseline_window="7d")
+print(cmp.summary)
 ```
 
 ---
 
-## Security & Read-Only Guarantee
+## Documentation
 
-- Monitoring queries are validated read-only (`SELECT` only — `DROP`, `DELETE`, `CANCEL`, `VACUUM`, etc. are blocked in code).
-- Query literals and embedded `CREDENTIALS` clauses are redacted before logging or exporting.
-- Separate deployment ([deployment-policy.json](infrastructure/policies/deployment-policy.json)) and runtime ([runtime-policy.json](infrastructure/policies/runtime-policy.json)) IAM policies are documented in [docs/security.md](docs/security.md).
-
----
-
-## Known Limitations
-
-- Redshift Data API enforces a 100 MB per-statement result size limit and requires IAM or Secrets Manager permissions.
-- `SVV_TABLE_INFO` requires superuser or explicit `SELECT` grant in Redshift and omits empty (0-row) tables.
-- Live AWS integration tests require an actual AWS account and Redshift target and were not executed in the offline build environment (all unit tests and CloudFormation lint checks ran locally).
-
----
-
-## Contributing & License
-
-- Contributions welcome! Read [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
-- Security disclosures: see [SECURITY.md](SECURITY.md).
-- Licensed under the [Apache License 2.0](LICENSE).
+- [Installation Guide](docs/installation.md)
+- [Authentication Guide](docs/authentication.md)
+- [API Reference](docs/api-reference.md)
+- [System Views, Permissions & Compatibility](docs/system-views-and-permissions.md)
+- [Architecture & Performance Considerations](docs/architecture.md)
+- [Troubleshooting Guide](docs/troubleshooting.md)
+- [Runnable Examples](examples/)
+- [Changelog](CHANGELOG.md) | [Contributing](CONTRIBUTING.md) | [Security](SECURITY.md)

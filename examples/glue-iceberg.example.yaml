@@ -1,5 +1,0 @@
-catalog_name: glue_catalog
-database_name: redwatch_iceberg_db
-table_name: redshift_metrics_iceberg
-warehouse_s3_uri: s3://your-redwatch-lakehouse-bucket/iceberg-warehouse/
-glue_version: "4.0"

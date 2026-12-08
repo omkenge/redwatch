@@ -1,161 +1,297 @@
-"""Standard data contracts for RedWatch monitoring records and execution summaries."""
+"""Typed Pydantic domain models for Redwatch Redshift observability."""
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-from enum import StrEnum
+from datetime import datetime, timezone
+from enum import Enum
 from typing import Any
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 
-from redwatch.types import AuthMode, MetricUnit, RedshiftDeploymentType
-
-SCHEMA_VERSION = "1.0.0"
-
-__all__ = [
-    "SCHEMA_VERSION",
-    "AuthMode",
-    "CollectionResult",
-    "CollectorStatus",
-    "EngineRunSummary",
-    "ExportResult",
-    "HealthCheckResult",
-    "MetricRecord",
-    "MetricUnit",
-    "RecordType",
-    "RedshiftDeploymentType",
-    "ThresholdViolation",
-]
+from redwatch.config import DeploymentType
 
 
-class RecordType(StrEnum):
-    """Controls export routing to prevent high-cardinality CloudWatch metric explosion."""
+class Severity(str, Enum):
+    """Finding and diagnostic severity levels."""
 
-    METRIC = "metric"
-    DETAIL = "detail"
-
-
-class CollectorStatus(StrEnum):
-    """Health/execution status of a collector run."""
-
-    SUCCESS = "success"
-    PARTIAL = "partial"
-    FAILED = "failed"
-    SKIPPED = "skipped"
+    INFO = "INFO"
+    LOW = "LOW"
+    MEDIUM = "MEDIUM"
+    HIGH = "HIGH"
+    CRITICAL = "CRITICAL"
 
 
-class MetricRecord(BaseModel):
-    """Standard normalized monitoring record emitted by all collectors."""
+class ClusterInfo(BaseModel):
+    """Amazon Redshift Provisioned cluster or Serverless workgroup metadata."""
 
-    schema_version: str = Field(default=SCHEMA_VERSION)
-    platform: str = Field(default="redshift")
-    deployment_type: RedshiftDeploymentType = Field(default=RedshiftDeploymentType.PROVISIONED)
-    account_id: str | None = Field(default=None)
-    region: str = Field(default="us-east-1")
-    cluster_id: str = Field(min_length=1)
-    database: str = Field(min_length=1)
-    collector: str = Field(min_length=1)
-    metric_name: str = Field(min_length=1)
-    metric_value: float
-    unit: MetricUnit = Field(default=MetricUnit.NONE)
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
-    dimensions: dict[str, str] = Field(default_factory=dict)
-    metadata: dict[str, Any] = Field(default_factory=dict)
-    record_type: RecordType = Field(default=RecordType.METRIC)
-
-    @field_validator("timestamp", mode="before")
-    @classmethod
-    def _ensure_utc_timestamp(cls, value: Any) -> datetime:
-        if isinstance(value, str):
-            dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
-        elif isinstance(value, datetime):
-            dt = value
-        else:
-            raise ValueError(f"Invalid timestamp value: {value!r}")
-        if dt.tzinfo is None:
-            return dt.replace(tzinfo=UTC)
-        return dt.astimezone(UTC)
-
-    @field_validator("dimensions")
-    @classmethod
-    def _validate_dimensions(cls, dims: dict[str, str]) -> dict[str, str]:
-        cleaned: dict[str, str] = {}
-        for k, v in dims.items():
-            key = str(k).strip()
-            val = str(v).strip()
-            if key and val:
-                cleaned[key] = val[:255]
-        return cleaned
-
-    def to_contract_dict(self) -> dict[str, Any]:
-        """Serialize record using ISO-8601 UTC timestamp."""
-        data = self.model_dump(mode="json")
-        data["timestamp"] = self.timestamp.astimezone(UTC).isoformat()
-        return data
+    target_id: str
+    deployment_type: DeploymentType
+    region: str
+    database: str
+    status: str = "unknown"
+    node_type: str | None = None
+    number_of_nodes: int | None = None
+    endpoint_address: str | None = None
+    endpoint_port: int | None = None
+    base_capacity_rpus: int | None = None
+    max_capacity_rpus: int | None = None
+    encrypted: bool | None = None
+    publicly_accessible: bool | None = None
+    cluster_version: str | None = None
 
 
-class HealthCheckResult(BaseModel):
-    """Result of a collector or exporter health check."""
-
-    component: str
-    healthy: bool
-    message: str = ""
-    details: dict[str, Any] = Field(default_factory=dict)
-
-
-class CollectionResult(BaseModel):
-    """Output returned by a single collector run."""
-
-    collector: str
-    status: CollectorStatus
-    records: list[MetricRecord] = Field(default_factory=list)
-    duration_seconds: float = 0.0
-    error_message: str | None = None
-    error_code: str | None = None
-    warnings: list[str] = Field(default_factory=list)
-
-
-class ThresholdViolation(BaseModel):
-    """Detected threshold breach produced by the processing engine."""
+class CloudWatchMetricSeries(BaseModel):
+    """Time-series datapoints from AWS CloudWatch."""
 
     metric_name: str
-    collector: str
-    cluster_id: str
-    actual_value: float
-    threshold_value: float
-    unit: MetricUnit
-    severity: str = "WARNING"
-    message: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    namespace: str
+    unit: str = "None"
+    latest_value: float | None = None
+    average_value: float | None = None
+    maximum_value: float | None = None
+    datapoints: list[dict[str, Any]] = Field(default_factory=list)
 
 
-class ExportResult(BaseModel):
-    """Outcome of exporting a processed batch to a single exporter."""
+class ClusterMetrics(BaseModel):
+    """Infrastructure metrics collected from CloudWatch and Redshift APIs."""
 
-    exporter: str
-    success: bool
-    exported_count: int = 0
+    target_id: str
+    deployment_type: DeploymentType
+    hours: int
+    period_seconds: int
+    cpu_utilization_pct: float | None = None
+    database_connections: float | None = None
+    percentage_disk_space_used: float | None = None
+    read_iops: float | None = None
+    write_iops: float | None = None
+    read_throughput_bps: float | None = None
+    write_throughput_bps: float | None = None
+    network_receive_bps: float | None = None
+    network_transmit_bps: float | None = None
+    health_status: float | None = None
+    compute_capacity_rpus: float | None = None
+    queries_running: float | None = None
+    queries_queued: float | None = None
+    series: dict[str, CloudWatchMetricSeries] = Field(default_factory=dict)
+    unsupported_metrics: list[str] = Field(default_factory=list)
+    collected_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class QueryRecord(BaseModel):
+    """Normalized Redshift query execution metadata."""
+
+    query_id: int
+    query_text: str = ""
+    query_type: str = "UNKNOWN"
+    user_id: int | None = None
+    user_name: str | None = None
+    database_name: str = ""
+    session_id: int | None = None
+    transaction_id: int | None = None
+    status: str = "unknown"
+    start_time: datetime | None = None
+    end_time: datetime | None = None
+    execution_seconds: float = 0.0
+    queue_seconds: float = 0.0
+    planning_seconds: float | None = None
+    elapsed_seconds: float = 0.0
+    returned_rows: int = 0
+    returned_bytes: int = 0
+    scanned_rows: int | None = None
+    scanned_bytes: int | None = None
+    cpu_time_seconds: float | None = None
+    is_disk_based: bool = False
+    spill_mb: float = 0.0
+    service_class: int | None = None
     error_message: str | None = None
-    details: dict[str, Any] = Field(default_factory=dict)
+    source_view: str = "sys_query_history"
 
 
-class EngineRunSummary(BaseModel):
-    """Complete summary of one MonitoringEngine execution cycle."""
+class QueryDetailStep(BaseModel):
+    """Step-level execution detail from SYS_QUERY_DETAIL / SVL_QUERY_REPORT."""
 
-    correlation_id: str
-    started_at: datetime
-    finished_at: datetime
-    cluster_id: str
-    deployment_type: RedshiftDeploymentType
-    collection_results: list[CollectionResult] = Field(default_factory=list)
-    export_results: list[ExportResult] = Field(default_factory=list)
-    violations: list[ThresholdViolation] = Field(default_factory=list)
-    total_records_collected: int = 0
-    total_records_exported: int = 0
+    query_id: int
+    step_name: str = ""
+    segment_id: int | None = None
+    step_id: int | None = None
+    duration_seconds: float = 0.0
+    input_bytes: int = 0
+    output_bytes: int = 0
+    input_rows: int = 0
+    output_rows: int = 0
+    blocks_read: int = 0
+    blocks_write: int = 0
+    spilled_local_blocks: int = 0
+    spilled_remote_blocks: int = 0
+    is_disk_based: bool = False
+    workmem_bytes: int | None = None
 
-    @property
-    def has_failures(self) -> bool:
-        """True if any collector failed or any exporter failed."""
-        collector_fail = any(r.status == CollectorStatus.FAILED for r in self.collection_results)
-        exporter_fail = any(not e.success for e in self.export_results)
-        return collector_fail or exporter_fail
+
+class QueryExecutionStats(BaseModel):
+    """Aggregated resource and execution statistics for a single query."""
+
+    query_id: int
+    total_steps: int = 0
+    total_input_mb: float = 0.0
+    total_output_mb: float = 0.0
+    total_spill_mb: float = 0.0
+    total_blocks_read: int = 0
+    total_blocks_write: int = 0
+    max_step_duration_seconds: float = 0.0
+    has_disk_spill: bool = False
+    steps: list[QueryDetailStep] = Field(default_factory=list)
+    explain_plan: list[str] = Field(default_factory=list)
+
+
+class TableInfo(BaseModel):
+    """Table statistics and physical layout metadata."""
+
+    schema_name: str
+    table_name: str
+    table_id: int | None = None
+    table_type: str = "BASE TABLE"
+    size_mb: float = 0.0
+    row_count: int = 0
+    pct_used: float = 0.0
+    diststyle: str = "UNKNOWN"
+    distkey: str | None = None
+    sortkey1: str | None = None
+    sortkey_num: int = 0
+    unsorted_pct: float | None = None
+    stats_off_pct: float | None = None
+    skew_rows: float | None = None
+    skew_sortkey1: float | None = None
+    vacuum_sort_benefit_pct: float | None = None
+    encoded: str | None = None
+    created_at: datetime | None = None
+
+
+class TableColumnInfo(BaseModel):
+    """Column metadata from SVV_COLUMNS."""
+
+    schema_name: str
+    table_name: str
+    column_name: str
+    ordinal_position: int = 0
+    data_type: str = ""
+    is_nullable: bool = True
+    column_default: str | None = None
+    encoding: str | None = None
+
+
+class TableSkewInfo(BaseModel):
+    """Slice-level or SVV_TABLE_INFO skew metrics for a table."""
+
+    schema_name: str
+    table_name: str
+    diststyle: str = "UNKNOWN"
+    skew_rows: float | None = None
+    skew_sortkey1: float | None = None
+    min_slice_mb: float | None = None
+    max_slice_mb: float | None = None
+    avg_slice_mb: float | None = None
+    slice_skew_ratio: float | None = None
+
+
+class TableSortInfo(BaseModel):
+    """Sort key and vacuum-related metadata for a table."""
+
+    schema_name: str
+    table_name: str
+    sortkey1: str | None = None
+    sortkey_num: int = 0
+    unsorted_pct: float | None = None
+    stats_off_pct: float | None = None
+    vacuum_sort_benefit_pct: float | None = None
+
+
+class StorageSummary(BaseModel):
+    """Cluster/database storage usage overview."""
+
+    total_size_mb: float = 0.0
+    total_size_gb: float = 0.0
+    total_rows: int = 0
+    table_count: int = 0
+    schema_count: int = 0
+    by_schema_mb: dict[str, float] = Field(default_factory=dict)
+    by_database_mb: dict[str, float] = Field(default_factory=dict)
+    largest_tables: list[TableInfo] = Field(default_factory=list)
+    collected_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class WlmQueueStat(BaseModel):
+    """Workload management queue/service-class statistics."""
+
+    service_class: int | str = "default"
+    query_count: int = 0
+    completed_count: int = 0
+    failed_count: int = 0
+    avg_execution_seconds: float = 0.0
+    avg_queue_seconds: float = 0.0
+    max_queue_seconds: float = 0.0
+
+
+class WorkloadSummary(BaseModel):
+    """Overall Redshift workload and concurrency summary."""
+
+    deployment_type: DeploymentType
+    hours: int
+    total_queries: int = 0
+    running_queries: int = 0
+    queued_queries: int = 0
+    completed_queries: int = 0
+    failed_queries: int = 0
+    cancelled_queries: int = 0
+    failure_rate_pct: float = 0.0
+    avg_execution_seconds: float = 0.0
+    p95_execution_seconds: float = 0.0
+    avg_queue_seconds: float = 0.0
+    max_queue_seconds: float = 0.0
+    queues: list[WlmQueueStat] = Field(default_factory=list)
+    collected_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class Finding(BaseModel):
+    """Structured diagnostic finding backed by concrete observed evidence."""
+
+    rule_id: str
+    rule_name: str
+    category: str
+    severity: Severity
+    title: str
+    description: str
+    observed_value: Any = None
+    threshold_value: Any = None
+    evidence: dict[str, Any] = Field(default_factory=dict)
+    confidence: float = Field(default=0.85, ge=0.0, le=1.0)
+    recommendation: str = ""
+    affected_resource: str = ""
+    detected_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class HealthFactor(BaseModel):
+    """Explainable factor contributing to a Redshift health score."""
+
+    factor: str
+    score: float = Field(ge=0.0, le=100.0)
+    weight: float = Field(ge=0.0, le=1.0)
+    detail: str
+
+
+class HealthScore(BaseModel):
+    """Composite explainable health score (0-100) with contributing factors."""
+
+    overall_score: float = Field(ge=0.0, le=100.0)
+    status: str
+    factors: list[HealthFactor] = Field(default_factory=list)
+
+
+class RootCauseHypothesis(BaseModel):
+    """Deterministic cross-signal root-cause correlation hypothesis."""
+
+    hypothesis: str
+    confidence: float = Field(ge=0.0, le=1.0)
+    supporting_metrics: dict[str, Any] = Field(default_factory=dict)
+    related_query_ids: list[int] = Field(default_factory=list)
+    related_tables: list[str] = Field(default_factory=list)
+    recommended_investigation: list[str] = Field(default_factory=list)
